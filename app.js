@@ -646,7 +646,7 @@
     cloud.busy = true; cloud.message = ''; render();
     try {
       const res = create
-        ? await api('/auth/v1/signup', { method: 'POST', body: { email, password } })
+        ? await api('/auth/v1/signup' + (location.protocol.startsWith('http') ? '?redirect_to=' + encodeURIComponent(location.href.split(/[?#]/)[0]) : ''), { method: 'POST', body: { email, password } })
         : await api('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } });
       cloud.busy = false;
       if (!res.access_token) { cloud.message = 'Check your email to confirm your address, then sign in.'; return render(); }
