@@ -4,7 +4,7 @@
   --accent: #0f5c4a; --on-accent: #ffffff; --soft: #e2ece8; --danger: #a8242f;
   --warn-bg: #fbefd2; --left: #2a78d6; --right: #eb6834; --both: #2a78d6;
   --display: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
-  --body: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+  --body: -apple-system, system-ui, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -72,6 +72,10 @@ nav button[aria-current="page"] { color: var(--accent); font-weight: 700; box-sh
 .check { padding: 0; font-size: 20px; font-weight: 700; }
 .set.done .stepper, .set.done .stepper input { background: var(--soft); }
 .set.done .check { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.set.warm .stepper input { font-weight: 500; color: var(--muted); }
+.set.warm:not(.done) .check { border-style: dashed; }
+ul { margin: 0; padding-left: 20px; }
+.sheet > * { flex-shrink: 0; }
 .extras { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
 .extras select, .extras button { min-height: 36px; padding-block: 4px; font-size: 14px; }
 .extras button[aria-pressed="true"] { background: var(--warn-bg); border-color: var(--danger); color: var(--danger); font-weight: 700; }

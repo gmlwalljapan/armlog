@@ -6,7 +6,7 @@
   const VERSION = 1;
   const HOLD_INCREMENT = 5; // seconds added to a timed hold each session
   const CATEGORIES = ['Pronation', 'Supination', 'Cupping', 'Rising', 'Back pressure',
-    'Side pressure', 'Elbow flexion', 'Grip', 'Other'];
+    'Side pressure', 'Elbow flexion', 'Grip', 'Lower body', 'Other'];
   const HEALTH_KEYS = ['weight', 'sleep', 'rhr', 'hrv'];
 
   let counter = 0;
@@ -28,11 +28,28 @@
     for (const w of sorted) {
       for (const entry of w.entries) {
         if (entry.exerciseId !== exerciseId) continue;
-        const done = entry.sets.filter((s) => s.arm === arm && s.done);
+        const done = entry.sets.filter((s) => s.arm === arm && s.done && !s.warm);
         if (done.length) return { workout: w, entry, done };
       }
     }
     return null;
+  }
+
+  const newSet = (arm, n, load, reps, warm) =>
+    ({ arm, n, warm, planned: { load, reps }, load, reps, effort: null, pain: false, done: false });
+
+  /* Warm-ups repeat the last warm-up load you used. They never affect progression or charts. */
+  function warmSets(item, exerciseId, workouts, arm) {
+    let previous = [];
+    for (const w of [...workouts].sort((a, b) => b.startedAt - a.startedAt)) {
+      previous = w.entries.filter((e) => e.exerciseId === exerciseId)
+        .flatMap((e) => e.sets).filter((s) => s.arm === arm && s.warm && s.done);
+      if (previous.length) break;
+    }
+    return Array.from({ length: item.warm || 0 }, (_, i) => {
+      const src = previous[i] || previous[previous.length - 1];
+      return newSet(arm, i + 1, src ? src.load : 0, item.warmReps, true);
+    });
   }
 
   /* Double progression, worked out separately for each arm. */
@@ -40,8 +57,7 @@
     const last = lastResult(workouts, exercise.id, arm);
     const build = (fn) => Array.from({ length: item.sets }, (_, i) => {
       const t = fn(i);
-      return { arm, n: i + 1, planned: { load: t.load, reps: t.reps },
-        load: t.load, reps: t.reps, effort: null, pain: false, done: false };
+      return newSet(arm, i + 1, t.load, t.reps, false);
     });
     const fresh = (reason) => ({ reason, last, sets: build(() => ({ load: item.load, reps: item.min })) });
 
@@ -81,9 +97,10 @@
     return {
       id: uid(), exerciseId: exercise.id, name: exercise.name, measure: exercise.measure,
       notes: exercise.notes || '',
-      rule: { sets: item.sets, min: item.min, max: item.max, step: item.step, effort: item.effort, rest: item.rest },
+      rule: { sets: item.sets, min: item.min, max: item.max, step: item.step, effort: item.effort, rest: item.rest,
+        warm: item.warm || 0, warmReps: item.warmReps || 10 },
       reasons,
-      sets: plans.flatMap(({ plan }) => plan.sets),
+      sets: plans.flatMap(({ arm, plan }) => [...warmSets(item, exercise.id, workouts, arm), ...plan.sets]),
     };
   }
 
@@ -117,7 +134,7 @@
     set[field] = v;
     if (!set.done) {
       entry.sets.forEach((s) => {
-        if (s.arm === set.arm && s.n > set.n && !s.done && s[field] === old) s[field] = v;
+        if (s.arm === set.arm && s.warm === set.warm && s.n > set.n && !s.done && s[field] === old) s[field] = v;
       });
     }
   }
@@ -129,7 +146,7 @@
     [...workouts].sort((a, b) => a.startedAt - b.startedAt).forEach((w) => {
       ['L', 'R', 'B'].forEach((arm) => {
         const sets = w.entries.filter((e) => e.exerciseId === exerciseId)
-          .flatMap((e) => e.sets).filter((s) => s.arm === arm && s.done);
+          .flatMap((e) => e.sets).filter((s) => s.arm === arm && s.done && !s.warm);
         if (!sets.length) return;
         let y;
         if (metric === 'load') y = Math.max(...sets.map((s) => s.load));
@@ -147,7 +164,7 @@
     workouts.forEach((w) => w.entries.forEach((e) => {
       if (e.exerciseId !== exerciseId) return;
       e.sets.forEach((s) => {
-        if (!s.done || s.reps <= 0) return;
+        if (!s.done || s.warm || s.reps <= 0) return;
         const b = best[s.arm];
         if (!b || s.load > b.load || (s.load === b.load && s.reps > b.reps)) {
           best[s.arm] = { load: s.load, reps: s.reps, at: w.startedAt };
@@ -162,9 +179,9 @@
   function sampleState() {
     const exercises = [];
     const item = (name, category, measure, notes, sets, min, max, load, step, rest) => {
-      const ex = { id: uid(), name, category, measure, sides: 'each', notes };
+      const ex = { id: uid(), name, nameJa: '', category, measure, sides: 'each', notes };
       exercises.push(ex);
-      return { id: uid(), exerciseId: ex.id, sets, min, max, load, step, effort: 8, rest, loadSetAt: 0 };
+      return { id: uid(), exerciseId: ex.id, sets, min, max, load, step, effort: 8, rest, warm: 0, warmReps: 10, loadSetAt: 0 };
     };
     const days = [
       { id: uid(), name: 'Day A: pronation and back pressure', items: [
@@ -178,7 +195,7 @@
         item('Hammer curl', 'Elbow flexion', 'reps', 'Dumbbell', 3, 6, 10, 10, 1.25, 120),
       ] },
     ];
-    return { version: VERSION, sample: true, settings: { unit: 'kg', lastBackup: 0 },
+    return { version: VERSION, sample: true, settings: { unit: 'kg', lastBackup: 0, lang: '' },
       exercises, programme: { days }, workouts: [], active: null, table: [], health: {} };
   }
 
@@ -202,7 +219,8 @@
     const rule = (x) => {
       const min = int(x.min, 1, 1, 999);
       return { sets: int(x.sets, 3, 1, 20), min, max: int(x.max, min, min, 999),
-        step: num(x.step), effort: int(x.effort, 8, 1, 10), rest: int(x.rest, 90, 0, 900) };
+        step: num(x.step), effort: int(x.effort, 8, 1, 10), rest: int(x.rest, 90, 0, 900),
+        warm: int(x.warm, 0, 0, 5), warmReps: int(x.warmReps, 10, 1, 999) };
     };
     const workout = (w) => {
       obj(w);
@@ -226,7 +244,7 @@
             sets: arr(e.sets).map((s) => {
               obj(s);
               const p = obj(s.planned);
-              return { arm: arm(s.arm), n: int(s.n, 1, 1, 99), planned: { load: num(p.load), reps: num(p.reps) },
+              return { arm: arm(s.arm), n: int(s.n, 1, 1, 99), warm: s.warm === true, planned: { load: num(p.load), reps: num(p.reps) },
                 load: num(s.load), reps: num(s.reps), effort: effort(s.effort),
                 pain: s.pain === true, done: s.done === true };
             }),
@@ -244,13 +262,14 @@
     });
     const settings = obj(r.settings);
 
-    return {
+    const result = {
       version: VERSION,
       sample: r.sample === true,
-      settings: { unit: settings.unit === 'lb' ? 'lb' : 'kg', lastBackup: num(settings.lastBackup) },
+      settings: { unit: settings.unit === 'lb' ? 'lb' : 'kg', lastBackup: num(settings.lastBackup),
+        lang: ['en', 'ja'].includes(settings.lang) ? settings.lang : '' },
       exercises: arr(r.exercises).map((e) => {
         obj(e);
-        return { id: id(e.id), name: str(e.name), category: CATEGORIES.includes(e.category) ? e.category : 'Other',
+        return { id: id(e.id), name: str(e.name), nameJa: str(e.nameJa), category: CATEGORIES.includes(e.category) ? e.category : 'Other',
           measure: measure(e.measure), sides: e.sides === 'both' ? 'both' : 'each', notes: str(e.notes) };
       }),
       programme: { days: arr(obj(r.programme).days).map((d) => {
@@ -270,9 +289,36 @@
       }),
       health,
     };
+    upgrade(r, result);
+    return result;
   }
 
-  const api = { VERSION, CATEGORIES, HEALTH_KEYS, HOLD_INCREMENT, uid, round, armsFor, dateKey,
+  /* Data saved before warm-up sets existed: turn the warm-up notes into real warm-ups
+     and label the imported lower-body exercises. Runs only on items with no warm field. */
+  function upgrade(raw, state) {
+    const note = /^Warm-up first: (\d+)×(\d+)(?: sec light)? \(don't log it\)\. /;
+    raw.programme.days.forEach((d, di) => d.items.forEach((rawItem, ii) => {
+      if ('warm' in rawItem) return;
+      const item = state.programme.days[di].items[ii];
+      const ex = state.exercises.find((e) => e.id === item.exerciseId);
+      if (!ex) return;
+      const found = ex.notes.match(note);
+      if (found) {
+        item.warm = Math.min(5, Number(found[1]));
+        item.warmReps = Math.max(1, Number(found[2]));
+        ex.notes = ex.notes.slice(found[0].length);
+      }
+      if (/^e5-[1-5]$/.test(ex.id) && ex.category === 'Other') {
+        ex.category = 'Lower body';
+        ex.notes = ex.notes.replace('Left and right mean legs here. ', '');
+      }
+    }));
+  }
+
+  /* True when a finished workout is newer than the last backup. */
+  const needsBackup = (state) => state.workouts.some((w) => w.finishedAt > state.settings.lastBackup);
+
+  const api = { needsBackup, newSet, VERSION, CATEGORIES, HEALTH_KEYS, HOLD_INCREMENT, uid, round, armsFor, dateKey,
     lastResult, planArm, buildEntry, nextDay, startWorkout, adjustSet, series, bestSets, sampleState, normalise };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
