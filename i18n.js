@@ -101,6 +101,15 @@
     'Remove sample': 'サンプルを削除', 'Erase all data?': '全データを消去しますか？',
     'Your programme, history and health figures will be deleted. Save a backup first if you want them.': 'メニュー、履歴、体調データが削除されます。必要なら先にバックアップしてください。',
     'Erase everything': 'すべて消去',
+    // sync
+    'Sync across devices': '端末間で同期', 'Sign in': 'ログイン', 'Create account': 'アカウントを作成', 'Email': 'メールアドレス',
+    'Password (8 or more characters)': 'パスワード（8文字以上）', 'Sync now': '今すぐ同期', 'Sign out': 'ログアウト',
+    'Signed in as {email}.': '{email}でログイン中。', 'Last synced {time}.': '最終同期：{time}', 'Not synced yet.': 'まだ同期していません。', 'Syncing…': '同期中…',
+    'Sign in on each device to keep the same training data on all of them. It stays on this device too, so the app still works offline.': '各端末でログインすると、同じトレーニングデータを共有できます。データはこの端末にも残るので、オフラインでも使えます。',
+    'Enter your email and a password of at least 8 characters.': 'メールアドレスと8文字以上のパスワードを入力してください。',
+    'Check your email to confirm your address, then sign in.': '届いたメールでアドレスを確認してから、ログインしてください。',
+    'No connection.': '接続できません。データはこの端末に保存されています。', 'Invalid login credentials': 'メールアドレスまたはパスワードが違います。',
+    'User already registered': 'このメールアドレスは登録済みです。ログインしてください。', 'Email not confirmed': 'メールアドレスが未確認です。届いたメールを確認してください。',
     // import
     'Import a programme': 'メニューを取り込む',
     'Copy rows from a spreadsheet and paste them here. Columns in order: Day, Exercise, Sets, then optionally Notes, Arms (each or both), Load, Rest seconds, Movement, Japanese name.': '表計算ソフトの行をコピーして貼り付けてください。列の順番：日、種目、セット。以下は任意：メモ、左右（左右／両方）、重量、休憩秒、動作、日本語名。',

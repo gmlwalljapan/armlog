@@ -196,7 +196,7 @@
       ] },
     ];
     return { version: VERSION, sample: true, settings: { unit: 'kg', lastBackup: 0, lang: '' },
-      exercises, programme: { days }, workouts: [], active: null, table: [], health: {} };
+      exercises, programme: { days }, workouts: [], active: null, table: [], health: {}, programmeAt: 0, deleted: {} };
   }
 
   /* Rebuilds untrusted backup data field by field. Throws if it is not a backup. */
@@ -262,6 +262,10 @@
     });
     const settings = obj(r.settings);
 
+    const deleted = {};
+    Object.entries(r.deleted && typeof r.deleted === 'object' && !Array.isArray(r.deleted) ? r.deleted : {}).slice(0, 5000).forEach(([k, v]) => {
+      if (/^[A-Za-z0-9_-]{1,60}$/.test(k) && Number.isFinite(v)) deleted[k] = v;
+    });
     const result = {
       version: VERSION,
       sample: r.sample === true,
@@ -272,6 +276,8 @@
         return { id: id(e.id), name: str(e.name), nameJa: str(e.nameJa), category: CATEGORIES.includes(e.category) ? e.category : 'Other',
           measure: measure(e.measure), sides: e.sides === 'both' ? 'both' : 'each', notes: str(e.notes) };
       }),
+      programmeAt: Number.isFinite(r.programmeAt) ? r.programmeAt : 0,
+      deleted,
       programme: { days: arr(obj(r.programme).days).map((d) => {
         obj(d);
         return { id: id(d.id), name: str(d.name), items: arr(d.items).map((i) => {

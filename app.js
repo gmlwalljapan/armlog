@@ -34,10 +34,11 @@
     }
     return L.sampleState();
   }
-  function save() {
+  function save(localOnly) {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {
       storageProblem = 'Could not save. Free some space, then export a backup from Settings.';
     }
+    if (!localOnly) scheduleSync();
   }
 
   /* ---------- view state ---------- */
@@ -320,6 +321,7 @@
       <div class="card"><label>${lang() === 'ja' ? '言語 / Language' : 'Language / 言語'}<select id="lang" data-change="lang">${options([['en', 'English'], ['ja', '日本語']], lang())}</select></label></div>
       <div class="card"><label>${t('Weight unit')}<select id="unit" data-change="unit"${locked ? ' disabled' : ''}>${options([['kg', t('Kilograms (kg)')], ['lb', t('Pounds (lb)')]], unit())}</select></label>
         <p class="muted">${locked ? t('Locked because you have logged training. Numbers are not converted.') : t('Choose before your first workout. Changing it does not convert numbers.')}</p></div>
+      ${cloudCard()}
       <div class="card"><h2>${t('Backup')}</h2><p class="muted">${t('Your data lives only in this browser. Last backup: {when}.', { when })}</p>
         ${PREVIEW ? '' : `<button class="primary" data-act="export">${t('Save backup file')}</button>`}
         <button data-act="copy">${t('Copy backup as text')}</button></div>
@@ -392,7 +394,7 @@
   const field = (name, label, value, extra = 'inputmode="decimal"') =>
     `<label>${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`;
 
-  function touchProgramme() { state.sample = false; save(); }
+  function touchProgramme() { state.sample = false; state.programmeAt = Date.now(); save(); }
 
   function editExercise(ex, after) {
     const used = ex && (state.workouts.concat(state.active || []).some((w) => w.entries.some((e) => e.exerciseId === ex.id)));
@@ -553,6 +555,128 @@
     done();
   }
 
+  /* ---------- sync across devices (Supabase) ---------- */
+  const CLOUD = { url: 'https://xcphjhhymzshhpyzeumc.supabase.co', key: 'sb_publishable_ibruSOdXh47OUNA6SNmv6A_fiM2ozmw' };
+  const SESSION = 'armlog.session'; // kept apart from the data so a backup never contains a sign-in
+  const readSession = () => {
+    try { const s = JSON.parse(localStorage.getItem(SESSION)); return s && s.access && s.refresh && s.uid ? s : null; } catch (e) { return null; }
+  };
+  const cloud = { session: readSession(), busy: false, again: false, message: '', email: '', syncedAt: 0, lastPushed: '', timer: 0 };
+  function writeSession(s) {
+    cloud.session = s;
+    try { if (s) localStorage.setItem(SESSION, JSON.stringify(s)); else localStorage.removeItem(SESSION); } catch (e) { /* stays signed in for this visit only */ }
+    cloud.lastPushed = '';
+  }
+  async function api(path, { method = 'GET', body, token, headers = {} } = {}) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const res = await fetch(CLOUD.url + path, { method, signal: ctl.signal, body: body === undefined ? undefined : JSON.stringify(body),
+        headers: { apikey: CLOUD.key, 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...headers } });
+      const text = await res.text();
+      let json = null;
+      try { json = text ? JSON.parse(text) : null; } catch (e) { /* not JSON */ }
+      if (!res.ok) {
+        const err = new Error((json && (json.msg || json.error_description || json.message)) || `Error ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return json;
+    } catch (e) {
+      if (e.status) throw e;
+      throw Object.assign(new Error('No connection.'), { offline: true });
+    } finally { clearTimeout(timer); }
+  }
+  function adopt(res) {
+    writeSession({ access: res.access_token, refresh: res.refresh_token, uid: res.user.id, email: res.user.email,
+      expires: Date.now() + (res.expires_in || 3600) * 1000 });
+  }
+  async function accessToken() {
+    if (cloud.session.expires - Date.now() < 60000) {
+      try { adopt(await api('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: cloud.session.refresh } })); } catch (e) {
+        if (e.status >= 400 && e.status < 500) writeSession(null); // sign-in expired; data stays on this device
+        throw e;
+      }
+    }
+    return cloud.session.access;
+  }
+  function refreshView() {
+    const busy = document.querySelector('.overlay') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (!busy) render();
+  }
+  function scheduleSync() {
+    if (!cloud.session || PREVIEW) return;
+    clearTimeout(cloud.timer);
+    cloud.timer = setTimeout(() => { if (window.Sync.fingerprint(state) !== cloud.lastPushed) sync(); }, 4000);
+  }
+  async function sync() {
+    if (!cloud.session || PREVIEW) return;
+    if (cloud.busy) { cloud.again = true; return; }
+    cloud.busy = true; cloud.message = '';
+    refreshView();
+    try {
+      const token = await accessToken();
+      const rows = await api('/rest/v1/backups?select=data', { token });
+      if (document.querySelector('.overlay')) { scheduleSync(); return; } // never swap data under an open form
+      const remote = rows && rows[0] ? window.Sync.parse(rows[0].data) : null;
+      if (remote) state = window.Sync.merge(state, remote);
+      const print = window.Sync.fingerprint(state);
+      const body = JSON.stringify(window.Sync.payload(state));
+      if (print !== (remote ? window.Sync.fingerprint(remote) : '') && print !== cloud.lastPushed) {
+        await api('/rest/v1/backups?on_conflict=user_id', { method: 'POST', token, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: { user_id: cloud.session.uid, data: JSON.parse(body) } });
+      }
+      cloud.lastPushed = print;
+      cloud.syncedAt = Date.now();
+      state.settings.lastBackup = cloud.syncedAt;
+      save(true);
+    } catch (e) {
+      cloud.message = e.offline ? 'No connection.' : e.message;
+    } finally {
+      cloud.busy = false;
+      if (cloud.again) { cloud.again = false; scheduleSync(); }
+      refreshView();
+    }
+  }
+  async function signIn(create) {
+    const email = document.getElementById('cloud-email').value.trim();
+    const password = document.getElementById('cloud-pass').value;
+    cloud.email = email;
+    if (!email.includes('@') || password.length < 8) { cloud.message = 'Enter your email and a password of at least 8 characters.'; return render(); }
+    cloud.busy = true; cloud.message = ''; render();
+    try {
+      const res = create
+        ? await api('/auth/v1/signup', { method: 'POST', body: { email, password } })
+        : await api('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } });
+      cloud.busy = false;
+      if (!res.access_token) { cloud.message = 'Check your email to confirm your address, then sign in.'; return render(); }
+      adopt(res);
+      await sync();
+    } catch (e) {
+      cloud.busy = false;
+      cloud.message = e.offline ? 'No connection.' : e.message;
+      render();
+    }
+  }
+  function cloudCard() {
+    if (PREVIEW) return '';
+    const note = cloud.message ? `<p class="notice" role="alert">${esc(t(cloud.message))}</p>` : '';
+    if (cloud.session) {
+      const time = new Date(cloud.syncedAt).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+      const status = cloud.busy ? t('Syncing…') : cloud.syncedAt ? t('Last synced {time}.', { time }) : t('Not synced yet.');
+      return `<div class="card"><h2>${t('Sync across devices')}</h2><p>${t('Signed in as {email}.', { email: esc(cloud.session.email) })}</p>
+        <p class="muted" role="status">${status}</p>${note}
+        <button class="primary" data-act="syncnow"${cloud.busy ? ' disabled' : ''}>${t('Sync now')}</button>
+        <button data-act="signout">${t('Sign out')}</button></div>`;
+    }
+    return `<div class="card"><h2>${t('Sync across devices')}</h2>
+      <p class="muted">${t('Sign in on each device to keep the same training data on all of them. It stays on this device too, so the app still works offline.')}</p>${note}
+      <label>${t('Email')}<input id="cloud-email" type="email" autocomplete="email" autocapitalize="none" value="${esc(cloud.email)}"></label>
+      <label>${t('Password (8 or more characters)')}<input id="cloud-pass" type="password" autocomplete="current-password"></label>
+      <button class="primary" data-act="signin"${cloud.busy ? ' disabled' : ''}>${t('Sign in')}</button>
+      <button data-act="signup"${cloud.busy ? ' disabled' : ''}>${t('Create account')}</button></div>`;
+  }
+
   /* ---------- programme import ---------- */
   const template = () => (lang() === 'ja'
     ? [['日', '種目', 'セット', 'メモ', '左右', '重量', '休憩秒'], ['A日', 'ラットプルダウン', '1×10 アップ; 2×8 本番', '', '両方', '', '120'], ['A日', 'プロネーション', '1×10 アップ; 3×6 本番', 'ベルト', '左右', '', '120']]
@@ -599,13 +723,17 @@
         const ex = find(it.exerciseId);
         return `<p><b>${esc(exName(ex))}</b><br><span class="muted">${it.warm ? t('{n} warm-up, then ', { n: it.warm }) : ''}${t('{sets} × {range} {unit}, from {load} {weight}', { sets: it.sets, range: range(it), unit: repWord(ex.measure), load: it.load, weight: unitWord() })} · ${ex.sides === 'each' ? t('left and right') : t('logged once')}</span></p>`;
       }).join('')}</div>`).join('')}`, [
-      { label: t('Replace my programme'), cls: 'primary', run: () => { window.Importer.apply(state, parsed, Date.now()); view.dayId = null; save(); } },
+      { label: t('Replace my programme'), cls: 'primary', run: () => { window.Importer.apply(state, parsed, Date.now()); state.programmeAt = Date.now(); view.dayId = null; save(); } },
       { label: t('Back to editing'), run: () => { importSheet(text); return null; } },
     ]);
   }
 
   const actions = {
     import: () => importSheet(),
+    signin: () => signIn(false),
+    signup: () => signIn(true),
+    syncnow: sync,
+    signout: () => { writeSession(null); cloud.message = ''; cloud.syncedAt = 0; render(); },
     lang: () => { state.settings.lang = lang() === 'ja' ? 'en' : 'ja'; save(); render(); },
     tab: (d) => { view.tab = d.tab; render(false); },
     start: (d) => { state.active = L.startWorkout(state, d.id, Date.now()); view.exIndex = 0; rest = null; save(); render(false); },
@@ -648,8 +776,8 @@
     restskip: () => { rest = null; tick(); },
     seg: (d) => { view[d.name] = d.value; render(); },
     table: tableSheet,
-    delworkout: (d) => ask(t('Delete this workout?'), t('It will be removed from history and charts.'), t('Delete workout'), () => { state.workouts = state.workouts.filter((w) => w.id !== d.id); save(); }),
-    deltable: (d) => ask(t('Delete this session?'), t('This cannot be undone.'), t('Delete session'), () => { state.table = state.table.filter((t) => t.id !== d.id); save(); }),
+    delworkout: (d) => ask(t('Delete this workout?'), t('It will be removed from history and charts.'), t('Delete workout'), () => { state.workouts = state.workouts.filter((w) => w.id !== d.id); state.deleted[d.id] = Date.now(); save(); }),
+    deltable: (d) => ask(t('Delete this session?'), t('This cannot be undone.'), t('Delete session'), () => { state.table = state.table.filter((s) => s.id !== d.id); state.deleted[d.id] = Date.now(); save(); }),
     addday: () => editDay(null),
     editday: (d) => editDay(day(d.id)),
     additem: (d) => (state.exercises.length ? editItem(day(d.day)) : editExercise(null)),
@@ -663,7 +791,7 @@
     export: exportFile,
     copy: copyBackup,
     restorepaste: () => restore(document.getElementById('paste').value),
-    reset: () => ask(t('Erase all data?'), t('Your programme, history and health figures will be deleted. Save a backup first if you want them.'), t('Erase everything'), () => { const keep = state.settings.lang; state = L.sampleState(); state.settings.lang = keep; rest = null; view.dayId = null; save(); }),
+    reset: () => ask(t('Erase all data?'), t('Your programme, history and health figures will be deleted. Save a backup first if you want them.'), t('Erase everything'), () => { const keep = state.settings.lang; state = L.sampleState(); state.settings.lang = keep; writeSession(null); rest = null; view.dayId = null; save(); }),
   };
 
   root.addEventListener('click', (e) => {
@@ -710,6 +838,9 @@
 
   state = load();
   render(false);
+  sync();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+  window.addEventListener('online', sync);
   setInterval(tick, 500);
   if (!PREVIEW && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('sw.js').catch(() => { /* still works online */ });

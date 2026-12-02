@@ -1,7 +1,7 @@
 /* Network first, so a new upload shows up on the next online launch; cache when offline.
    Raise the version when the file list changes. */
-const CACHE = 'arm-log-v3';
-const FILES = ['./', 'index.html', 'styles.css', 'logic.js', 'importer.js', 'i18n.js', 'app.js', 'manifest.webmanifest',
+const CACHE = 'arm-log-v4';
+const FILES = ['./', 'index.html', 'styles.css', 'logic.js', 'importer.js', 'sync.js', 'i18n.js', 'app.js', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
