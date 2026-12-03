@@ -660,6 +660,24 @@
       render();
     }
   }
+  async function makeKey() {
+    try {
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const key = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+      const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      await api('/rest/v1/ingest_keys?on_conflict=user_id', { method: 'POST', token: await accessToken(), headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: { user_id: cloud.session.uid, key_hash: hash } });
+      const el = sheet(t('Your personal key'), `<p>${t('Copy it now. It is shown only once, and a new key stops the old one working.')}</p>
+        <textarea readonly rows="3" id="newkey">${key}</textarea>
+        <p class="muted">${t('Shortcut web address')}</p><textarea readonly rows="2">${CLOUD.url}/rest/v1/rpc/add_health</textarea>`, [
+        { label: t('Copy key'), cls: 'primary', run: () => { navigator.clipboard.writeText(key).catch(() => {}); } }]);
+      el.querySelector('#newkey').select();
+    } catch (e) {
+      cloud.message = e.offline ? 'No connection.' : e.message;
+      render();
+    }
+  }
   function cloudCard() {
     if (PREVIEW) return '';
     const note = cloud.message ? `<p class="notice" role="alert">${esc(t(cloud.message))}</p>` : '';
@@ -669,7 +687,10 @@
       return `<div class="card"><h2>${t('Sync across devices')}</h2><p>${t('Signed in as {email}.', { email: esc(cloud.session.email) })}</p>
         <p class="muted" role="status">${status}</p>${note}
         <button class="primary" data-act="syncnow"${cloud.busy ? ' disabled' : ''}>${t('Sync now')}</button>
-        <button data-act="signout">${t('Sign out')}</button></div>`;
+        <button data-act="signout">${t('Sign out')}</button></div>
+        <div class="card"><h2>${t('Health from iPhone')}</h2>
+        <p class="muted">${t('Create a personal key so an iPhone Shortcut can add your weight, sleep, resting heart rate and HRV to your account. They appear here after the next sync.')}</p>
+        <button data-act="makekey">${t('Create a new key')}</button></div>`;
     }
     return `<div class="card"><h2>${t('Sync across devices')}</h2>
       <p class="muted">${t('Sign in on each device to keep the same training data on all of them. It stays on this device too, so the app still works offline.')}</p>${note}
@@ -735,6 +756,7 @@
     signin: () => signIn(false),
     signup: () => signIn(true),
     syncnow: sync,
+    makekey: makeKey,
     signout: () => { writeSession(null); cloud.message = ''; cloud.syncedAt = 0; render(); },
     lang: () => { state.settings.lang = lang() === 'ja' ? 'en' : 'ja'; save(); render(); },
     tab: (d) => { view.tab = d.tab; render(false); },

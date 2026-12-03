@@ -110,6 +110,10 @@
     'Check your email to confirm your address, then sign in.': '届いたメールでアドレスを確認してから、ログインしてください。',
     'No connection.': '接続できません。データはこの端末に保存されています。', 'Invalid login credentials': 'メールアドレスまたはパスワードが違います。',
     'User already registered': 'このメールアドレスは登録済みです。ログインしてください。', 'Email not confirmed': 'メールアドレスが未確認です。届いたメールを確認してください。',
+    'Health from iPhone': 'iPhoneからヘルスデータを取り込む', 'Create a new key': '新しいキーを作成',
+    'Create a personal key so an iPhone Shortcut can add your weight, sleep, resting heart rate and HRV to your account. They appear here after the next sync.': 'iPhoneのショートカットから体重・睡眠・安静時心拍数・HRVをアカウントに追加するための個人用キーを作成します。次回の同期後にここに表示されます。',
+    'Your personal key': '個人用キー', 'Copy it now. It is shown only once, and a new key stops the old one working.': '今すぐコピーしてください。表示は一度だけで、新しいキーを作ると古いキーは使えなくなります。',
+    'Shortcut web address': 'ショートカット用のWebアドレス', 'Copy key': 'キーをコピー',
     // import
     'Import a programme': 'メニューを取り込む',
     'Copy rows from a spreadsheet and paste them here. Columns in order: Day, Exercise, Sets, then optionally Notes, Arms (each or both), Load, Rest seconds, Movement, Japanese name.': '表計算ソフトの行をコピーして貼り付けてください。列の順番：日、種目、セット。以下は任意：メモ、左右（左右／両方）、重量、休憩秒、動作、日本語名。',
