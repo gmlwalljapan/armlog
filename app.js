@@ -59,6 +59,8 @@
   const repKey = (measure) => (measure === 'hold' ? 'sec' : 'reps');
   const repWord = (measure) => t(repKey(measure));
   const unitWord = () => t(unit());
+  const loadStep = () => (unit() === 'lb' ? 2.5 : 1.25); // smallest plate pair: 2 × 0.625 kg or 2 × 1.25 lb
+
   const range = (r) => (r.min === r.max ? String(r.min) : `${r.min}–${r.max}`);
   const locale = () => (lang() === 'ja' ? 'ja-JP' : 'en-GB');
   const fmtDate = (ms) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
@@ -154,7 +156,7 @@
       ${arms.map((arm) => `<section class="card">
         <h2 class="row"><span class="dot ${arm}"></span>${limbName(entry.exerciseId, arm)}</h2>
         <p class="muted">${esc(reasonText(entry, arm))}</p>
-        ${entry.reasons[arm] && entry.reasons[arm].code === 'pain' ? `<button data-act="reduce" data-arm="${arm}">${t('Reduce load by {step} {unit}', { step: entry.rule.step || 1, unit: unitWord() })}</button>` : ''}
+        ${entry.reasons[arm] && entry.reasons[arm].code === 'pain' ? `<button data-act="reduce" data-arm="${arm}">${t('Reduce load by {step} {unit}', { step: loadStep(), unit: unitWord() })}</button>` : ''}
         <div class="colhead"><span>${unitWord()}</span><span>${repWord(entry.measure)}</span><span>${t('done')}</span></div>
         ${entry.sets.some((s) => s.arm === arm && s.warm) ? `<p class="muted">${t('Warm-up (W)')}</p>${entry.sets.map((s, i) => (s.arm === arm && s.warm ? setRow(s, i, entry) : '')).join('')}<p class="muted">${t('Working sets')}</p>` : ''}
         ${entry.sets.map((s, i) => (s.arm === arm && !s.warm ? setRow(s, i, entry) : '')).join('')}
@@ -740,7 +742,7 @@
     goto: (d) => { view.exIndex = Math.max(0, Number(d.i)); render(false); },
     step: (d) => {
       const e = entry(), s = e.sets[d.i];
-      const size = d.field === 'load' ? (e.rule.step || 1) : (e.measure === 'hold' ? L.HOLD_INCREMENT : 1);
+      const size = d.field === 'load' ? loadStep() : (e.measure === 'hold' ? L.HOLD_INCREMENT : 1);
       L.adjustSet(e, Number(d.i), d.field, s[d.field] + size * Number(d.dir)); save(); render();
     },
     done: (d) => {
@@ -754,7 +756,7 @@
     pain: (d) => { const s = entry().sets[d.i]; s.pain = !s.pain; save(); render(); },
     reduce: (d) => {
       const e = entry();
-      e.sets.forEach((s) => { if (s.arm === d.arm && !s.done && !s.warm) s.load = Math.max(0, L.round(s.load - (e.rule.step || 1))); });
+      e.sets.forEach((s) => { if (s.arm === d.arm && !s.done && !s.warm) s.load = Math.max(0, L.round(s.load - loadStep())); });
       save(); render();
     },
     addset: (d) => {

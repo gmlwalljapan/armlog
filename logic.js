@@ -187,11 +187,11 @@
       { id: uid(), name: 'Day A: pronation and back pressure', items: [
         item('Strap pronation', 'Pronation', 'reps', 'Low pulley', 3, 8, 12, 5, 1.25, 90),
         item('Cupping wrist curl', 'Cupping', 'reps', 'Thick handle', 3, 8, 12, 10, 1.25, 90),
-        item('Back pressure row', 'Back pressure', 'reps', 'Cable at table height', 3, 6, 10, 15, 2.5, 120),
+        item('Back pressure row', 'Back pressure', 'reps', 'Cable at table height', 3, 6, 10, 15, 1.25, 120),
       ] },
       { id: uid(), name: 'Day B: rising and side pressure', items: [
         item('Strap rising', 'Rising', 'reps', 'Low pulley, strap over the thumb knuckle', 3, 8, 12, 5, 1.25, 90),
-        item('Side pressure hold', 'Side pressure', 'hold', 'Cable, elbow on pad', 3, 10, 30, 5, 2.5, 120),
+        item('Side pressure hold', 'Side pressure', 'hold', 'Cable, elbow on pad', 3, 10, 30, 5, 1.25, 120),
         item('Hammer curl', 'Elbow flexion', 'reps', 'Dumbbell', 3, 6, 10, 10, 1.25, 120),
       ] },
     ];
