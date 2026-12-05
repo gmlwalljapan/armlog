@@ -7,7 +7,6 @@
   const HOLD_INCREMENT = 5; // seconds added to a timed hold each session
   const CATEGORIES = ['Pronation', 'Supination', 'Cupping', 'Rising', 'Back pressure',
     'Side pressure', 'Elbow flexion', 'Grip', 'Lower body', 'Other'];
-  const HEALTH_KEYS = ['weight', 'sleep', 'rhr', 'hrv'];
 
   let counter = 0;
   const uid = () => 'i' + Date.now().toString(36) + (counter++).toString(36) +
@@ -159,6 +158,40 @@
   }
 
   /* Heaviest completed set per arm; more reps breaks a tie. */
+  /* Epley estimate of the heaviest single: load × (1 + reps ÷ 30). Counts completed working sets of 1–12
+     reps with a load above zero; a set of one rep is its own estimate. Highest estimate per arm. */
+  const MAX_REPS_FOR_ESTIMATE = 12;
+  function estimatedMax(workouts, exerciseId) {
+    const best = {};
+    workouts.forEach((w) => w.entries.forEach((e) => {
+      if (e.exerciseId !== exerciseId || e.measure === 'hold') return;
+      e.sets.forEach((s) => {
+        if (!s.done || s.warm || !(s.load > 0) || !(s.reps >= 1) || s.reps > MAX_REPS_FOR_ESTIMATE) return;
+        const est = Math.round((s.reps === 1 ? s.load : s.load * (1 + s.reps / 30)) * 10) / 10;
+        const b = best[s.arm];
+        if (!b || est > b.est || (est === b.est && w.startedAt > b.at)) best[s.arm] = { est, load: s.load, reps: s.reps, at: w.startedAt };
+      });
+    }));
+    return best;
+  }
+
+  /* The schedule: up to 12 weeks of 7 days. Each slot is 'rest', 'table', 'day:<programme day id>' or 'custom:<id>'. */
+  const SLOT_COUNT = 84;
+  const SLOT = /^(?:rest|table|(?:day|custom):[A-Za-z0-9_-]{1,60})$/;
+  const defaultSchedule = () => ({ weeks: 1, start: '', slots: Array(SLOT_COUNT).fill('rest'), custom: [] });
+  const dayNumber = (key) => { const [y, m, d] = key.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); };
+  const keyFromNumber = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
+  const mondayOf = (key) => keyFromNumber(dayNumber(key) - ((dayNumber(key) + 3) % 7)); // 1970-01-01 was a Thursday
+  /* What the schedule says for a given day, or null if it has no start date or the day is before it. */
+  function scheduledFor(state, ms) {
+    const s = state.schedule;
+    if (!s || !s.start) return null;
+    const diff = dayNumber(dateKey(ms)) - dayNumber(s.start);
+    if (diff < 0) return null;
+    const i = diff % (s.weeks * 7);
+    return { slot: s.slots[i], week: Math.floor(i / 7), weekday: i % 7 };
+  }
+
   function bestSets(workouts, exerciseId) {
     const best = {};
     workouts.forEach((w) => w.entries.forEach((e) => {
@@ -196,7 +229,7 @@
       ] },
     ];
     return { version: VERSION, sample: true, settings: { unit: 'kg', lastBackup: 0, lang: '' },
-      exercises, programme: { days }, workouts: [], active: null, table: [], health: {}, programmeAt: 0, deleted: {} };
+      exercises, programme: { days }, workouts: [], active: null, table: [], programmeAt: 0, deleted: {}, schedule: defaultSchedule() };
   }
 
   /* Rebuilds untrusted backup data field by field. Throws if it is not a backup. */
@@ -253,15 +286,15 @@
       };
     };
 
-    const health = {};
-    Object.entries(obj(r.health)).forEach(([date, v]) => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !isObj(v)) return;
-      const day = {};
-      HEALTH_KEYS.forEach((k) => { if (typeof v[k] === 'number' && v[k] >= 0) day[k] = v[k]; });
-      health[date] = day;
-    });
     const settings = obj(r.settings);
 
+    const rs = r.schedule && typeof r.schedule === 'object' && !Array.isArray(r.schedule) ? r.schedule : {};
+    const schedule = {
+      weeks: Number.isInteger(rs.weeks) && rs.weeks >= 1 && rs.weeks <= 12 ? rs.weeks : 1,
+      start: typeof rs.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rs.start) ? rs.start : '',
+      slots: Array.from({ length: SLOT_COUNT }, (_, i) => (Array.isArray(rs.slots) && typeof rs.slots[i] === 'string' && SLOT.test(rs.slots[i]) ? rs.slots[i] : 'rest')),
+      custom: (Array.isArray(rs.custom) ? rs.custom : []).slice(0, 20).map((c) => ({ id: id(obj(c).id), name: str(c.name).slice(0, 40) })).filter((c) => c.name),
+    };
     const deleted = {};
     Object.entries(r.deleted && typeof r.deleted === 'object' && !Array.isArray(r.deleted) ? r.deleted : {}).slice(0, 5000).forEach(([k, v]) => {
       if (/^[A-Za-z0-9_-]{1,60}$/.test(k) && Number.isFinite(v)) deleted[k] = v;
@@ -277,6 +310,7 @@
           measure: measure(e.measure), sides: e.sides === 'both' ? 'both' : 'each', notes: str(e.notes) };
       }),
       programmeAt: Number.isFinite(r.programmeAt) ? r.programmeAt : 0,
+      schedule,
       deleted,
       programme: { days: arr(obj(r.programme).days).map((d) => {
         obj(d);
@@ -293,7 +327,6 @@
           minutes: num(t.minutes), partner: str(t.partner), roundsL: num(t.roundsL), roundsR: num(t.roundsR),
           intensity: effort(t.intensity), notes: str(t.notes) };
       }),
-      health,
     };
     upgrade(r, result);
     return result;
@@ -324,8 +357,8 @@
   /* True when a finished workout is newer than the last backup. */
   const needsBackup = (state) => state.workouts.some((w) => w.finishedAt > state.settings.lastBackup);
 
-  const api = { needsBackup, newSet, VERSION, CATEGORIES, HEALTH_KEYS, HOLD_INCREMENT, uid, round, armsFor, dateKey,
-    lastResult, planArm, buildEntry, nextDay, startWorkout, adjustSet, series, bestSets, sampleState, normalise };
+  const api = { needsBackup, newSet, VERSION, CATEGORIES, HOLD_INCREMENT, uid, round, armsFor, dateKey,
+    lastResult, planArm, buildEntry, nextDay, startWorkout, adjustSet, series, bestSets, estimatedMax, MAX_REPS_FOR_ESTIMATE, defaultSchedule, scheduledFor, mondayOf, SLOT_COUNT, sampleState, normalise };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

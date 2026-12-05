@@ -42,7 +42,7 @@
   }
 
   /* ---------- view state ---------- */
-  const view = { tab: 'today', exIndex: 0, dayId: null, progress: 'training', exId: null,
+  const view = { tab: 'today', exIndex: 0, dayId: null, progress: 'training', ptab: 'sets', exId: null,
     metric: 'load', range: 'all' };
   let rest = null; // { until: timestamp }
   let charts = [];
@@ -83,12 +83,10 @@
   /* ---------- Today ---------- */
   function todayScreen() {
     const next = L.nextDay(state);
-    const chosen = day(view.dayId) || next;
+    const planned = L.scheduledFor(state, Date.now());
+    const plannedDay = planned && planned.slot.startsWith('day:') ? day(planned.slot.slice(4)) : null;
+    const chosen = day(view.dayId) || plannedDay || next;
     const last = [...state.workouts].sort((a, b) => b.startedAt - a.startedAt)[0];
-    const key = L.dateKey(Date.now());
-    const h = state.health[key] || {};
-    const health = [['weight', t('Body weight ({unit})', { unit: unitWord() })], ['sleep', t('Sleep (hours)')],
-      ['rhr', t('Resting heart rate')], ['hrv', t('HRV (ms)')]];
 
     let plan = `<div class="card"><p>${t('Your programme has no days yet.')}</p><button class="primary" data-act="tab" data-tab="programme">${t('Build your programme')}</button></div>`;
     if (chosen) {
@@ -106,10 +104,8 @@
     return `<div class="row between"><h1>${t('Today')}</h1><button data-act="lang" lang="${lang() === 'ja' ? 'en' : 'ja'}">${lang() === 'ja' ? 'English' : '日本語'}</button></div>
       ${L.needsBackup(state) ? `<div class="notice stack"><p>${t('You have training that isn’t backed up.')}</p><button class="primary" data-act="${PREVIEW ? 'copy' : 'export'}">${t('Back up now')}</button></div>` : ''}
       ${state.sample ? `<p class="notice">${t('This is a sample programme with placeholder loads. Replace it with yours on the Programme tab, and set loads you can control.')}</p>` : ''}
+      ${planned ? `<p class="notice">${t('Today in your schedule: {activity}', { activity: esc(slotLabel(planned.slot)) })}</p>` : ''}
       ${plan}
-      <div class="card"><h2>${t('Today’s health figures')}</h2>
-        <div class="grid2">${health.map(([k, label]) => `<label>${label}<input id="h-${k}" inputmode="decimal" data-change="health" data-key="${k}" value="${h[k] ?? ''}" placeholder="–"></label>`).join('')}</div>
-        <p class="muted">${t('All optional. They save as you leave each box.')}</p></div>
       <button class="wide" data-act="table">${t('Log table practice')}</button>
       ${last ? `<p class="muted">${t('Last workout: {day}, {date}.', { day: esc(tx(last.dayName)), date: fmtDate(last.startedAt) })}</p>` : ''}`;
   }
@@ -263,17 +259,16 @@
       ${chart(`${metrics.find((m) => m[0] === view.metric)[1]} (${suffix})`, list, suffix)}
       <div class="card"><h3>${t('Best sets, all time')}</h3><div class="tablewrap"><table><tr><th>${t('Arm')}</th><th>${t('Load')}</th><th>${repWord(measure)}</th><th>${t('Date')}</th></tr>
         ${Object.entries(best).sort().map(([arm, b]) => `<tr><td><span class="dot ${arm}"></span> ${short(arm)}</td><td>${b.load} ${unitWord()}</td><td>${b.reps}</td><td>${fmtDate(b.at)}</td></tr>`).join('')}</table></div>
-        ${gap ? `<p class="muted">${gap}</p>` : ''}</div>`;
+        ${gap ? `<p class="muted">${gap}</p>` : ''}</div>
+      ${oneRepMax(measure)}`;
   }
 
-  function healthProgress() {
-    const dates = Object.keys(state.health).sort();
-    const metrics = [['weight', t('Body weight'), unitWord()], ['sleep', t('Sleep'), t('hours')], ['rhr', t('Resting heart rate'), t('bpm')], ['hrv', t('Heart rate variability'), t('ms')]];
-    return segmented('range', ranges()) + metrics.map(([k, name, u]) => {
-      const points = dates.filter((d) => state.health[d][k] !== undefined)
-        .map((d) => ({ x: new Date(d + 'T12:00:00').getTime(), y: state.health[d][k] })).filter((p) => inRange(p.x));
-      return chart(`${name} (${u})`, [{ key: 'B', name, points }], u);
-    }).join('');
+  function oneRepMax(measure) {
+    const est = measure === 'hold' ? {} : L.estimatedMax(state.workouts, view.exId);
+    if (!Object.keys(est).length) return '';
+    return `<div class="card"><h3>${t('Estimated one rep max')}</h3><div class="tablewrap"><table><tr><th>${t('Arm')}</th><th>${t('Estimate')}</th><th>${t('Based on')}</th><th>${t('Date')}</th></tr>
+      ${Object.entries(est).sort().map(([arm, b]) => `<tr><td><span class="dot ${arm}"></span> ${short(arm)}</td><td><b>${b.est} ${unitWord()}</b></td><td>${b.load} ${unitWord()} × ${b.reps}</td><td>${fmtDate(b.at)}</td></tr>`).join('')}</table></div>
+      <p class="muted">${t('A guide, not a test. Calculated from your best completed set of 1–12 reps: load × (1 + reps ÷ 30).')}</p></div>`;
   }
 
   function history() {
@@ -293,13 +288,77 @@
   }
 
   function progressScreen() {
-    const body = { training: trainingProgress, health: healthProgress, history }[view.progress]();
-    return `<h1>${t('Progress')}</h1>${segmented('progress', [['training', t('Training')], ['health', t('Health')], ['history', t('History')]])}${body}`;
+    const body = { training: trainingProgress, history }[view.progress] ? { training: trainingProgress, history }[view.progress]() : trainingProgress();
+    return `<h1>${t('Progress')}</h1>${segmented('progress', [['training', t('Training')], ['history', t('History')]])}${body}`;
   }
 
   /* ---------- Programme ---------- */
   function programmeScreen() {
-    return `<h1>${t('Programme')}</h1><p class="muted">${t('Days rotate in this order.')}</p>
+    return `<h1>${t('Programme')}</h1>${segmented('ptab', [['sets', t('Sets')], ['schedule', t('Schedule')]])}${view.ptab === 'schedule' ? scheduleScreen() : setsScreen()}`;
+  }
+
+  /* ---------- Schedule ---------- */
+  function slotLabel(slot) {
+    if (slot === 'table') return t('Table day');
+    if (slot.startsWith('day:')) { const d = day(slot.slice(4)); return d ? tx(d.name) : t('Rest day'); }
+    if (slot.startsWith('custom:')) { const c = state.schedule.custom.find((x) => x.id === slot.slice(7)); return c ? c.name : t('Rest day'); }
+    return t('Rest day');
+  }
+  const slotValid = (slot) => slot === 'rest' || slot === 'table'
+    || (slot.startsWith('day:') && !!day(slot.slice(4))) || (slot.startsWith('custom:') && state.schedule.custom.some((c) => c.id === slot.slice(7)));
+  function touchSchedule() {
+    if (!state.schedule.start) state.schedule.start = L.mondayOf(L.dateKey(Date.now()));
+    state.programmeAt = Date.now();
+    save();
+  }
+  function scheduleScreen() {
+    const s = state.schedule;
+    const [y, m, d0] = (s.start || L.mondayOf(L.dateKey(Date.now()))).split('-').map(Number);
+    const planned = L.scheduledFor(state, Date.now());
+    const weekday = (i) => new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: 'short' }); // 1 Jan 2024 was a Monday
+    const choices = (current) => `<optgroup label="${t('Training days')}">${state.programme.days.map((d) =>
+      `<option value="day:${d.id}"${current === 'day:' + d.id ? ' selected' : ''}>${esc(tx(d.name))}</option>`).join('')}</optgroup>
+      <optgroup label="${t('Other')}"><option value="rest"${current === 'rest' ? ' selected' : ''}>${t('Rest day')}</option>
+      <option value="table"${current === 'table' ? ' selected' : ''}>${t('Table day')}</option>
+      ${s.custom.map((c) => `<option value="custom:${c.id}"${current === 'custom:' + c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`;
+    const weeks = Array.from({ length: s.weeks }, (_, w) => `<div class="card"><h2>${t('Week {n}', { n: w + 1 })}</h2>
+      ${Array.from({ length: 7 }, (_, i) => {
+        const idx = w * 7 + i;
+        const slot = slotValid(s.slots[idx]) ? s.slots[idx] : 'rest';
+        const today = planned && planned.week === w && planned.weekday === i;
+        return `<div class="sched-row${today ? ' today' : ''}"><span${today ? ' aria-current="date"' : ''}><b>${weekday(i)}</b><br><span class="muted">${fmtDate(new Date(y, m - 1, d0 + idx).getTime())}${today ? ' · ' + t('Today') : ''}</span></span>
+          <select data-change="slot" data-i="${idx}" aria-label="${weekday(i)}, ${t('Week {n}', { n: w + 1 })}">${choices(slot)}</select></div>`;
+      }).join('')}</div>`).join('');
+    return `<p class="muted">${t('Choose the activity for each day. Training days come from your programme. After the last week the schedule starts again from week 1.')}</p>
+      <div class="card"><label>${t('Weeks in schedule')}<select data-change="weeks">${options(Array.from({ length: 12 }, (_, i) => [i + 1, String(i + 1)]), s.weeks)}</select></label>
+        <label>${t('Week 1 starts (Monday)')}<input type="date" data-change="schedstart" value="${s.start || L.mondayOf(L.dateKey(Date.now()))}"></label></div>
+      ${weeks}
+      <div class="card"><h2>${t('Custom activities')}</h2>
+        ${s.custom.length ? s.custom.map((c) => `<button style="text-align:left" data-act="editactivity" data-id="${c.id}">${esc(c.name)}</button>`).join('')
+          : `<p class="muted">${t('Add things like Mobility, Cardio or Table with a partner.')}</p>`}
+        <button data-act="addactivity">${t('Add a custom activity')}</button></div>`;
+  }
+  function editActivity(c) {
+    const s = state.schedule;
+    const buttons = [{ label: t('Save activity'), cls: 'primary', submit: true, run: (v) => {
+      if (!v.name.trim()) return t('Give the activity a name.');
+      if (c) c.name = v.name.trim().slice(0, 40);
+      else if (s.custom.length >= 20) return t('Use 20 custom activities or fewer.');
+      else s.custom.push({ id: L.uid(), name: v.name.trim().slice(0, 40) });
+      touchSchedule();
+    } }];
+    if (c) buttons.push({ label: t('Delete activity'), cls: 'danger', run: () => {
+      ask(t('Delete this activity?'), t('Days using it change to Rest day.'), t('Delete activity'), () => {
+        s.slots = s.slots.map((x) => (x === 'custom:' + c.id ? 'rest' : x));
+        s.custom = s.custom.filter((x) => x !== c);
+        touchSchedule();
+      });
+    } });
+    sheet(c ? t('Edit activity') : t('New activity'), field('name', t('Activity name'), c ? c.name : '', 'maxlength="40"'), buttons);
+  }
+
+  function setsScreen() {
+    return `<p class="muted">${t('Days rotate in this order.')}</p>
       ${state.programme.days.map((d, di) => `<div class="card">
         <div class="row between"><h2 class="grow">${esc(tx(d.name))}</h2><button class="quiet" data-act="editday" data-id="${d.id}">${t('Edit day')}</button></div>
         ${d.items.map((it) => {
@@ -660,24 +719,6 @@
       render();
     }
   }
-  async function makeKey() {
-    try {
-      const bytes = crypto.getRandomValues(new Uint8Array(32));
-      const key = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
-      const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-      await api('/rest/v1/ingest_keys?on_conflict=user_id', { method: 'POST', token: await accessToken(), headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: { user_id: cloud.session.uid, key_hash: hash } });
-      const el = sheet(t('Your personal key'), `<p>${t('Copy it now. It is shown only once, and a new key stops the old one working.')}</p>
-        <textarea readonly rows="3" id="newkey">${key}</textarea>
-        <p class="muted">${t('Shortcut web address')}</p><textarea readonly rows="2">${CLOUD.url}/rest/v1/rpc/add_health</textarea>`, [
-        { label: t('Copy key'), cls: 'primary', run: () => { navigator.clipboard.writeText(key).catch(() => {}); } }]);
-      el.querySelector('#newkey').select();
-    } catch (e) {
-      cloud.message = e.offline ? 'No connection.' : e.message;
-      render();
-    }
-  }
   function cloudCard() {
     if (PREVIEW) return '';
     const note = cloud.message ? `<p class="notice" role="alert">${esc(t(cloud.message))}</p>` : '';
@@ -687,10 +728,7 @@
       return `<div class="card"><h2>${t('Sync across devices')}</h2><p>${t('Signed in as {email}.', { email: esc(cloud.session.email) })}</p>
         <p class="muted" role="status">${status}</p>${note}
         <button class="primary" data-act="syncnow"${cloud.busy ? ' disabled' : ''}>${t('Sync now')}</button>
-        <button data-act="signout">${t('Sign out')}</button></div>
-        <div class="card"><h2>${t('Health from iPhone')}</h2>
-        <p class="muted">${t('Create a personal key so an iPhone Shortcut can add your weight, sleep, resting heart rate and HRV to your account. They appear here after the next sync.')}</p>
-        <button data-act="makekey">${t('Create a new key')}</button></div>`;
+        <button data-act="signout">${t('Sign out')}</button></div>`;
     }
     return `<div class="card"><h2>${t('Sync across devices')}</h2>
       <p class="muted">${t('Sign in on each device to keep the same training data on all of them. It stays on this device too, so the app still works offline.')}</p>${note}
@@ -753,10 +791,11 @@
 
   const actions = {
     import: () => importSheet(),
+    addactivity: () => editActivity(),
+    editactivity: (d) => editActivity(state.schedule.custom.find((c) => c.id === d.id)),
     signin: () => signIn(false),
     signup: () => signIn(true),
     syncnow: sync,
-    makekey: makeKey,
     signout: () => { writeSession(null); cloud.message = ''; cloud.syncedAt = 0; render(); },
     lang: () => { state.settings.lang = lang() === 'ja' ? 'en' : 'ja'; save(); render(); },
     tab: (d) => { view.tab = d.tab; render(false); },
@@ -815,7 +854,7 @@
     export: exportFile,
     copy: copyBackup,
     restorepaste: () => restore(document.getElementById('paste').value),
-    reset: () => ask(t('Erase all data?'), t('Your programme, history and health figures will be deleted. Save a backup first if you want them.'), t('Erase everything'), () => { const keep = state.settings.lang; state = L.sampleState(); state.settings.lang = keep; writeSession(null); rest = null; view.dayId = null; save(); }),
+    reset: () => ask(t('Erase all data?'), t('Your programme, history and table sessions will be deleted. Save a backup first if you want them.'), t('Erase everything'), () => { const keep = state.settings.lang; state = L.sampleState(); state.settings.lang = keep; writeSession(null); rest = null; view.dayId = null; save(); }),
   };
 
   root.addEventListener('click', (e) => {
@@ -838,15 +877,9 @@
         break;
       }
       case 'effort': entry().sets[d.i].effort = el.value ? Number(el.value) : null; save(); break;
-      case 'health': {
-        const key = L.dateKey(Date.now());
-        const values = { ...(state.health[key] || {}) };
-        const n = parseNum(el.value);
-        if (n === null) delete values[d.key]; else values[d.key] = n;
-        if (Object.keys(values).length) state.health[key] = values; else delete state.health[key];
-        el.value = n === null ? '' : n;
-        save(); break;
-      }
+      case 'slot': if (slotValid(el.value)) { state.schedule.slots[Number(d.i)] = el.value; touchSchedule(); } break;
+      case 'weeks': state.schedule.weeks = Number(el.value); touchSchedule(); render(); break;
+      case 'schedstart': if (/^\d{4}-\d{2}-\d{2}$/.test(el.value)) { state.schedule.start = L.mondayOf(el.value); touchSchedule(); } render(); break;
       case 'day': view.dayId = el.value; render(); break;
       case 'exsel': view.exId = el.value; render(); break;
       case 'lang': state.settings.lang = el.value; save(); render(); break;

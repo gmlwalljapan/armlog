@@ -5,8 +5,8 @@
 
   /* What is shared between devices. The unfinished workout and the settings stay on each device. */
   function payload(s) {
-    return { version: s.version, sample: s.sample, exercises: s.exercises, programme: s.programme, programmeAt: s.programmeAt,
-      workouts: s.workouts, table: s.table, health: s.health, deleted: s.deleted };
+    return { version: s.version, sample: s.sample, exercises: s.exercises, programme: s.programme, programmeAt: s.programmeAt, schedule: s.schedule,
+      workouts: s.workouts, table: s.table, deleted: s.deleted };
   }
   const parse = (data) => L.normalise({ ...data, settings: {}, active: null });
 
@@ -20,10 +20,6 @@
     };
     const workouts = union(local.workouts, remote.workouts).sort((a, b) => a.startedAt - b.startedAt);
     const table = union(local.table, remote.table).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-    const health = {};
-    new Set([...Object.keys(remote.health), ...Object.keys(local.health)]).forEach((d) => {
-      health[d] = { ...remote.health[d], ...local.health[d] };
-    });
     // The newer programme wins. A real programme always beats the untouched sample.
     let useRemote;
     if (local.sample !== remote.sample) useRemote = local.sample;
@@ -32,8 +28,8 @@
     const exercises = [...win.exercises];
     const used = new Set(workouts.flatMap((w) => w.entries.map((e) => e.exerciseId)));
     lose.exercises.forEach((e) => { if (used.has(e.id) && !exercises.some((x) => x.id === e.id)) exercises.push(e); });
-    return { version: local.version, sample: win.sample, settings: local.settings, exercises, programme: win.programme,
-      programmeAt: Math.max(local.programmeAt, remote.programmeAt), workouts, active: local.active, table, health, deleted };
+    return { version: local.version, sample: win.sample, settings: local.settings, exercises, programme: win.programme, schedule: win.schedule,
+      programmeAt: Math.max(local.programmeAt, remote.programmeAt), workouts, active: local.active, table, deleted };
   }
 
   /* A text form that is the same however the keys happen to be ordered. */
