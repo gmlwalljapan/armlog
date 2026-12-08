@@ -49,6 +49,7 @@
 
   const unit = () => state.settings.unit;
   const exercise = (id) => state.exercises.find((e) => e.id === id);
+  const byName = (list) => [...list].sort((a, b) => exName(a).localeCompare(exName(b), locale(), { sensitivity: 'base', numeric: true }));
   const day = (id) => state.programme.days.find((d) => d.id === id);
   const limbName = (exerciseId, arm) => {
     const limb = (exercise(exerciseId) || {}).category === 'Lower body' ? 'leg' : 'arm';
@@ -102,7 +103,7 @@
     }
 
     return `<div class="row between"><h1>${t('Today')}</h1><button data-act="lang" lang="${lang() === 'ja' ? 'en' : 'ja'}">${lang() === 'ja' ? 'English' : '日本語'}</button></div>
-      ${L.needsBackup(state) ? `<div class="notice stack"><p>${t('You have training that isn’t backed up.')}</p><button class="primary" data-act="${PREVIEW ? 'copy' : 'export'}">${t('Back up now')}</button></div>` : ''}
+      ${backupBanner()}
       ${state.sample ? `<p class="notice">${t('This is a sample programme with placeholder loads. Replace it with yours on the Programme tab, and set loads you can control.')}</p>` : ''}
       ${wavePrompt()}
       ${planned ? `<p class="notice">${t('Today in your schedule: {activity}', { activity: esc(slotLabel(planned.slot)) })}</p>` : ''}
@@ -257,7 +258,7 @@
       const vars = { d: Math.abs(d), unit: unitWord() };
       gap = d === 0 ? t('Both arms have the same best load.') : (d > 0 ? t('Right best load is {d} {unit} ahead.', vars) : t('Left best load is {d} {unit} ahead.', vars));
     }
-    return `<label>${t('Exercise')}<select id="exsel" data-change="exsel">${options([...trained].map(([id, v]) => [id, v.name]), view.exId)}</select></label>
+    return `<label>${t('Exercise')}<select id="exsel" data-change="exsel">${options([...trained].sort((a, b) => a[1].name.localeCompare(b[1].name, locale(), { sensitivity: 'base', numeric: true })).map(([id, v]) => [id, v.name]), view.exId)}</select></label>
       ${segmented('metric', metrics)}${segmented('range', ranges())}
       ${chart(`${metrics.find((m) => m[0] === view.metric)[1]} (${suffix})`, list, suffix)}
       <div class="card"><h3>${t('Best sets, all time')}</h3><div class="tablewrap"><table><tr><th>${t('Arm')}</th><th>${t('Load')}</th><th>${repWord(measure)}</th><th>${t('Date')}</th></tr>
@@ -305,7 +306,7 @@
     return `<p class="muted">${t('Create your exercises here, then add them to a day on the Sets tab.')}</p>
       <button class="primary wide" data-act="newex">${t('New exercise')}</button>
       <div class="card"><h2>${t('Exercise list')}</h2><p class="muted">${t('Save a new handle, strap or pulley setup as its own exercise, so progress compares like with like.')}</p>
-        ${state.exercises.length ? state.exercises.map((e) => `<button style="text-align:left" data-act="editex" data-id="${e.id}"><b>${esc(exName(e))}</b><br><span class="muted">${esc(t(e.category))}${e.kind === 'compound' ? ' · ' + t('Compound') : ''}${e.notes ? ' · ' + esc(tx(e.notes)) : ''}</span></button>`).join('')
+        ${state.exercises.length ? byName(state.exercises).map((e) => `<button style="text-align:left" data-act="editex" data-id="${e.id}"><b>${esc(exName(e))}</b><br><span class="muted">${esc(t(e.category))}${e.kind === 'compound' ? ' · ' + t('Compound') : ''}${e.notes ? ' · ' + esc(tx(e.notes)) : ''}</span></button>`).join('')
           : `<p class="muted">${t('No exercises yet.')}</p>`}</div>`;
   }
 
@@ -356,7 +357,7 @@
     if (state.active || view.waveSnooze === L.dateKey(Date.now())) return '';
     const info = L.cycleInfo(state, Date.now());
     if (!info || !info.due) return '';
-    const lifts = state.exercises.filter(L.usesWave);
+    const lifts = byName(state.exercises.filter(L.usesWave));
     const next = state.wave.steps[info.nextStep];
     const changes = L.oneRmChanges(state, Date.now());
     return `<div class="notice stack"><p><b>${t('Schedule cycle finished')}</b></p>
@@ -373,7 +374,7 @@
   function waveCard() {
     const w = state.wave;
     const pctText = (i) => String(L.wavePct(w, i));
-    const waveLifts = state.exercises.filter(L.usesWave);
+    const waveLifts = byName(state.exercises.filter(L.usesWave));
     const cycle = L.cycleInfo(state, Date.now());
     const changes = L.oneRmChanges(state, Date.now());
     return `<div class="card"><h2>${t('Undulating wave')}</h2>
@@ -439,7 +440,7 @@
       <div class="card"><label>${t('Weight unit')}<select id="unit" data-change="unit"${locked ? ' disabled' : ''}>${options([['kg', t('Kilograms (kg)')], ['lb', t('Pounds (lb)')]], unit())}</select></label>
         <p class="muted">${locked ? t('Locked because you have logged training. Numbers are not converted.') : t('Choose before your first workout. Changing it does not convert numbers.')}</p></div>
       ${cloudCard()}
-      <div class="card"><h2>${t('Backup')}</h2><p class="muted">${t('Your data lives only in this browser. Last backup: {when}.', { when })}</p>
+      <div class="card"><h2>${t('Backup')}</h2><p class="muted">${cloud.session ? t('Your data is kept on this device and copied to your account. Last sync: {when}. A backup file is an optional extra copy.', { when: cloud.syncedAt ? new Date(cloud.syncedAt).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }) : t('never') }) : t('Your data lives only in this browser. Last backup: {when}.', { when })}</p>
         ${PREVIEW ? '' : `<button class="primary" data-act="export">${t('Save backup file')}</button>`}
         <button data-act="copy">${t('Copy backup as text')}</button></div>
       <div class="card"><h2>${t('Restore')}</h2><p class="muted">${t('Restoring replaces everything in the app.')}</p>
@@ -589,7 +590,7 @@
       if (i < d.items.length - 1) buttons.push({ label: t('Move later'), run: () => { d.items.splice(i + 1, 0, d.items.splice(i, 1)[0]); touchProgramme(); } });
       buttons.push({ label: t('Remove from this day'), cls: 'danger', run: () => { d.items.splice(i, 1); touchProgramme(); } });
     }
-    sheet(item ? t('Edit targets') : t('Add exercise'), `<label>${t('Exercise')}<select name="exerciseId">${options(state.exercises.map((e) => [e.id, exName(e)]), it.exerciseId)}</select></label>
+    sheet(item ? t('Edit targets') : t('Add exercise'), `<label>${t('Exercise')}<select name="exerciseId">${options(byName(state.exercises).map((e) => [e.id, exName(e)]), it.exerciseId)}</select></label>
       <div class="grid2">${field('sets', t('Sets per arm'), it.sets)}${field('load', t('Starting load ({unit})', { unit: unitWord() }), it.load)}
       ${field('min', t('Range bottom (reps or sec)'), it.min)}${field('max', t('Range top (reps or sec)'), it.max)}
       ${field('step', t('Load step ({unit})', { unit: unitWord() }), it.step)}${field('effort', t('Target effort (1–10)'), it.effort)}
@@ -673,7 +674,18 @@
 
   /* ---------- actions ---------- */
   const entry = () => state.active.entries[view.exIndex];
+  /* Signed in: the account copy is the backup, so only a failed sync is worth a warning.
+     Signed out: remind about the backup file as before. */
+  function backupBanner() {
+    if (cloud.session && !PREVIEW) {
+      return cloud.message ? `<div class="notice stack" role="alert"><p>${t('Your latest training is not synced to your account yet.')} ${esc(t(cloud.message))}</p>
+        <button class="primary" data-act="syncnow">${t('Sync now')}</button></div>` : '';
+    }
+    return L.needsBackup(state) ? `<div class="notice stack"><p>${t('You have training that isn’t backed up.')}</p><button class="primary" data-act="${PREVIEW ? 'copy' : 'export'}">${t('Back up now')}</button></div>` : '';
+  }
   function offerBackup() {
+    if (cloud.session && !PREVIEW) { sync(); return; } // already being copied to the account
+
     sheet(t('Workout saved'), `<p>${t('Back it up now so a lost phone or deleted app doesn’t take your log with it. Choose Save to Files, then iCloud Drive.')}</p>`,
       [{ label: t('Back up now'), cls: 'primary', run: () => { (PREVIEW ? copyBackup : exportFile)(); } }]);
     document.querySelector('.overlay [data-close]').textContent = t('Not now');

@@ -135,6 +135,8 @@
     'One rep max {from} → {to} {unit}': '1RM {from} → {to}{unit}', 'Raise one rep max automatically': '1RMを自動で引き上げる', 'tracked {value} {unit}': '記録からの推定 {value}{unit}',
     'When you move to the next step, a lift’s one rep max can rise to your best estimate from the last 4 weeks (sets of 8 reps or fewer, at most 5% at a time). It never goes down by itself. Edit the exercise to lower it.': '次のステップに進むとき、種目の1RMは直近4週間の最高推定値まで上がることがあります（8回以下のセットのみ対象、一度に最大5%まで）。自動で下がることはありません。下げるには種目を編集してください。',
     'Create your exercises here, then add them to a day on the Sets tab.': 'ここで種目を作成し、「セット」タブで各日に追加します。', 'No exercises yet.': 'まだ種目がありません。',
+    'Your latest training is not synced to your account yet.': '最新のトレーニングがまだアカウントに同期されていません。',
+    'Your data is kept on this device and copied to your account. Last sync: {when}. A backup file is an optional extra copy.': 'データはこの端末に保存され、アカウントにもコピーされます。最終同期：{when}。バックアップファイルは追加のコピーです。',
     // import
     'Import a programme': 'メニューを取り込む',
     'Copy rows from a spreadsheet and paste them here. Columns in order: Day, Exercise, Sets, then optionally Notes, Arms (each or both), Load, Rest seconds, Movement, Japanese name.': '表計算ソフトの行をコピーして貼り付けてください。列の順番：日、種目、セット。以下は任意：メモ、左右（左右／両方）、重量、休憩秒、動作、日本語名。',
