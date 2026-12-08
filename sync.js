@@ -5,7 +5,7 @@
 
   /* What is shared between devices. The unfinished workout and the settings stay on each device. */
   function payload(s) {
-    return { version: s.version, sample: s.sample, exercises: s.exercises, programme: s.programme, programmeAt: s.programmeAt, schedule: s.schedule,
+    return { version: s.version, sample: s.sample, exercises: s.exercises, programme: s.programme, programmeAt: s.programmeAt, schedule: s.schedule, wave: s.wave,
       workouts: s.workouts, table: s.table, deleted: s.deleted };
   }
   const parse = (data) => L.normalise({ ...data, settings: {}, active: null });
@@ -28,7 +28,7 @@
     const exercises = [...win.exercises];
     const used = new Set(workouts.flatMap((w) => w.entries.map((e) => e.exerciseId)));
     lose.exercises.forEach((e) => { if (used.has(e.id) && !exercises.some((x) => x.id === e.id)) exercises.push(e); });
-    return { version: local.version, sample: win.sample, settings: local.settings, exercises, programme: win.programme, schedule: win.schedule,
+    return { version: local.version, sample: win.sample, settings: local.settings, exercises, programme: win.programme, schedule: win.schedule, wave: win.wave,
       programmeAt: Math.max(local.programmeAt, remote.programmeAt), workouts, active: local.active, table, deleted };
   }
 

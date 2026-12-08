@@ -59,7 +59,7 @@
   const repKey = (measure) => (measure === 'hold' ? 'sec' : 'reps');
   const repWord = (measure) => t(repKey(measure));
   const unitWord = () => t(unit());
-  const loadStep = () => (unit() === 'lb' ? 2.5 : 1.25); // smallest plate pair: 2 × 0.625 kg or 2 × 1.25 lb
+  const loadStep = () => L.loadIncrement(unit()); // smallest plate pair: 2 × 0.625 kg or 2 × 1.25 lb
 
   const range = (r) => (r.min === r.max ? String(r.min) : `${r.min}–${r.max}`);
   const locale = () => (lang() === 'ja' ? 'ja-JP' : 'en-GB');
@@ -104,6 +104,7 @@
     return `<div class="row between"><h1>${t('Today')}</h1><button data-act="lang" lang="${lang() === 'ja' ? 'en' : 'ja'}">${lang() === 'ja' ? 'English' : '日本語'}</button></div>
       ${L.needsBackup(state) ? `<div class="notice stack"><p>${t('You have training that isn’t backed up.')}</p><button class="primary" data-act="${PREVIEW ? 'copy' : 'export'}">${t('Back up now')}</button></div>` : ''}
       ${state.sample ? `<p class="notice">${t('This is a sample programme with placeholder loads. Replace it with yours on the Programme tab, and set loads you can control.')}</p>` : ''}
+      ${wavePrompt()}
       ${planned ? `<p class="notice">${t('Today in your schedule: {activity}', { activity: esc(slotLabel(planned.slot)) })}</p>` : ''}
       ${plan}
       <button class="wide" data-act="table">${t('Log table practice')}</button>
@@ -121,6 +122,8 @@
       up: t('Load up {step} {unit}.', { step: entry.rule.step, unit: unitWord() }),
       build: entry.measure === 'hold' ? t('Same load, aim a little longer.') : t('Same load, aim for more reps.'),
       pain: t('You flagged pain, so nothing goes up.'),
+      wave: r.wave ? t('Wave step {step} of {total}: {reps} reps at {pct}% of your {oneRm} {unit} estimate.',
+        { step: r.wave.step, total: r.wave.total, reps: entry.rule.min, pct: r.wave.pct, oneRm: r.wave.oneRm, unit: unitWord() }) : '',
     }[r.code];
     return before + why;
   }
@@ -336,7 +339,54 @@
       <div class="card"><h2>${t('Custom activities')}</h2>
         ${s.custom.length ? s.custom.map((c) => `<button style="text-align:left" data-act="editactivity" data-id="${c.id}">${esc(c.name)}</button>`).join('')
           : `<p class="muted">${t('Add things like Mobility, Cardio or Table with a partner.')}</p>`}
-        <button data-act="addactivity">${t('Add a custom activity')}</button></div>`;
+        <button data-act="addactivity">${t('Add a custom activity')}</button></div>
+      ${waveCard()}`;
+  }
+
+  function wavePrompt() {
+    if (state.active || view.waveSnooze === L.dateKey(Date.now())) return '';
+    const info = L.cycleInfo(state, Date.now());
+    if (!info || !info.due) return '';
+    const lifts = state.exercises.filter(L.usesWave);
+    const next = state.wave.steps[info.nextStep];
+    const changes = L.oneRmChanges(state, Date.now());
+    return `<div class="notice stack"><p><b>${t('Schedule cycle finished')}</b></p>
+      <p>${t('Move the wave to step {n} of {total}?', { n: info.nextStep + 1, total: state.wave.steps.length })}</p>
+      ${lifts.map((ex) => {
+        const c = changes[ex.id];
+        const load = L.waveLoad(state, { ...ex, oneRm: c.to }, info.nextStep);
+        return `<p class="muted"><b>${esc(exName(ex))}</b>: ${t('{reps} reps × {load} {unit}', { reps: next.reps, load, unit: unitWord() })}${c.to > c.from ? `<br>${t('One rep max {from} → {to} {unit}', { from: c.from, to: c.to, unit: unitWord() })}` : ''}</p>`;
+      }).join('')}
+      <button class="primary" data-act="waveadvance">${t('Start step {n}', { n: info.nextStep + 1 })}</button>
+      <button data-act="wavesnooze">${t('Not yet')}</button></div>`;
+  }
+  function touchWave() { state.programmeAt = Date.now(); save(); }
+  function waveCard() {
+    const w = state.wave;
+    const pctText = (i) => String(L.wavePct(w, i));
+    const waveLifts = state.exercises.filter(L.usesWave);
+    const cycle = L.cycleInfo(state, Date.now());
+    const changes = L.oneRmChanges(state, Date.now());
+    return `<div class="card"><h2>${t('Undulating wave')}</h2>
+      <p class="muted">${t('Compound lifts that use the wave take their reps and load from the current step. The load is a percentage of the lift’s one rep max, worked out from the reps and how many you want left in reserve.')}</p>
+      <p><b>${t('Current step: {n} of {total}', { n: w.step + 1, total: w.steps.length })}</b></p>
+      ${cycle ? `<p class="muted">${t('This step lasts one full schedule cycle. It started {start}. You will be asked to move on when you finish the cycle or after {end}.', { start: fmtDay(cycle.sinceKey), end: fmtDay(cycle.endKey) })}</p>` : ''}
+      <div class="grid2"><button data-act="waveprev">${t('Previous step')}</button><button class="primary" data-act="wavenext">${t('Next step')}</button></div>
+      <div class="wave-row wave-head"><span></span><span>${t('Reps')}</span><span>${t('% of 1RM')}</span></div>
+      ${w.steps.map((s, i) => `<div class="wave-row${i === w.step ? ' current' : ''}"><span>${t('Step {n}', { n: i + 1 })}</span>
+        <input inputmode="numeric" data-change="wavereps" data-i="${i}" value="${s.reps}" aria-label="${t('Step {n}', { n: i + 1 })}, ${t('Reps')}">
+        <input inputmode="decimal" data-change="wavepct" data-i="${i}" value="${s.pct === null ? '' : s.pct}" placeholder="${pctText(i)}" aria-label="${t('Step {n}', { n: i + 1 })}, ${t('% of 1RM')}"></div>`).join('')}
+      <p class="muted">${t('Leave the percentage blank to work it out from the reps and the reps in reserve.')}</p>
+      <label>${t('Reps in reserve')}<input inputmode="numeric" data-change="waverir" value="${w.rir}"></label>
+      <label>${t('Raise one rep max automatically')}<select data-change="waveauto">${options([['on', t('On')], ['off', t('Off')]], w.auto ? 'on' : 'off')}</select></label>
+      <p class="muted">${t('When you move to the next step, a lift’s one rep max can rise to your best estimate from the last 4 weeks (sets of 8 reps or fewer, at most 5% at a time). It never goes down by itself. Edit the exercise to lower it.')}</p>
+      <div class="grid2"><button data-act="waveadd"${w.steps.length >= 8 ? ' disabled' : ''}>${t('Add a step')}</button>
+        <button data-act="waveremove"${w.steps.length <= 1 ? ' disabled' : ''}>${t('Remove last step')}</button></div>
+      <button class="quiet" data-act="wavereset">${t('Reset to default wave')}</button>
+      <h3>${t('Planned loads')}</h3>
+      ${waveLifts.length ? waveLifts.map((ex) => `<div><b>${esc(exName(ex))}</b> <span class="muted">(${ex.oneRm} ${unitWord()}${changes[ex.id] && changes[ex.id].tracked ? ' · ' + t('tracked {value} {unit}', { value: changes[ex.id].tracked, unit: unitWord() }) : ''})</span>
+        ${w.steps.map((s, i) => `<p class="${i === w.step ? '' : 'muted'}">${i === w.step ? '▸ ' : ''}${t('Step {n}', { n: i + 1 })}: ${t('{reps} reps × {load} {unit}', { reps: s.reps, load: L.waveLoad(state, ex, i), unit: unitWord() })}</p>`).join('')}</div>`).join('')
+        : `<p class="muted">${t('No exercise uses the wave yet. In the exercise list, set an exercise to Compound and turn the wave on.')}</p>`}</div>`;
   }
   function editActivity(c) {
     const s = state.schedule;
@@ -363,7 +413,7 @@
         <div class="row between"><h2 class="grow">${esc(tx(d.name))}</h2><button class="quiet" data-act="editday" data-id="${d.id}">${t('Edit day')}</button></div>
         ${d.items.map((it) => {
           const ex = exercise(it.exerciseId);
-          return ex ? `<button class="wide" style="text-align:left" data-act="edititem" data-day="${d.id}" data-id="${it.id}"><b>${esc(exName(ex))}</b><br><span class="muted">${it.warm ? t('{n} warm-up, then ', { n: it.warm }) : ''}${t('{sets} × {range} {unit}, from {load} {weight}', { sets: it.sets, range: range(it), unit: repWord(ex.measure), load: it.load, weight: unitWord() })}</span></button>` : '';
+          return ex ? `<button class="wide" style="text-align:left" data-act="edititem" data-day="${d.id}" data-id="${it.id}"><b>${esc(exName(ex))}</b><br><span class="muted">${it.warm ? t('{n} warm-up, then ', { n: it.warm }) : ''}${L.usesWave(ex) ? t('{sets} sets · undulating wave', { sets: it.sets }) : t('{sets} × {range} {unit}, from {load} {weight}', { sets: it.sets, range: range(it), unit: repWord(ex.measure), load: it.load, weight: unitWord() })}</span></button>` : '';
         }).join('')}
         <button data-act="additem" data-day="${d.id}">${t('Add exercise to day {n}', { n: di + 1 })}</button></div>`).join('')}
       <button class="primary wide" data-act="addday">${t('Add a training day')}</button>
@@ -459,11 +509,18 @@
 
   function editExercise(ex, after) {
     const used = ex && (state.workouts.concat(state.active || []).some((w) => w.entries.some((e) => e.exerciseId === ex.id)));
-    const e = ex || { name: '', nameJa: '', category: 'Pronation', measure: 'reps', sides: 'each', notes: '' };
+    const e = ex || { name: '', nameJa: '', category: 'Pronation', measure: 'reps', sides: 'each', notes: '', kind: 'standard', wup: false, oneRm: 0 };
+    const tracked = ex ? L.estimatedMax(state.workouts, ex.id) : {};
+    const trackedBest = Math.max(0, ...Object.values(tracked).map((b) => b.est));
     const buttons = [{ label: t('Save exercise'), cls: 'primary', submit: true, run: (v) => {
       if (!v.name.trim()) return t('Give the exercise a name.');
+      const kind = v.kind === 'compound' ? 'compound' : 'standard';
+      const wup = kind === 'compound' && v.wup === 'on';
+      const oneRm = parseNum(v.oneRm || '') || 0;
+      if (wup && (v.measure || e.measure) === 'hold') return t('The wave works with repetition exercises only.');
+      if (wup && !(oneRm > 0 && oneRm <= 1000)) return t('Enter a starting one rep max to use the wave.');
       const next = { id: ex ? ex.id : L.uid(), name: v.name.trim(), nameJa: v.nameJa.trim(), category: v.category,
-        measure: v.measure || e.measure, sides: v.sides || e.sides, notes: v.notes.trim() };
+        measure: v.measure || e.measure, sides: v.sides || e.sides, notes: v.notes.trim(), kind, wup, oneRm: wup || oneRm ? L.round(oneRm) : 0 };
       if (ex) Object.assign(ex, next); else state.exercises.push(next);
       touchProgramme();
       if (after) after(next);
@@ -477,13 +534,27 @@
         state.exercises = state.exercises.filter((x) => x !== ex); touchProgramme();
       } });
     }
-    sheet(ex ? t('Edit exercise') : t('New exercise'), `${field('name', t('Name'), e.name, 'maxlength="80"')}
+    const el = sheet(ex ? t('Edit exercise') : t('New exercise'), `${field('name', t('Name'), e.name, 'maxlength="80"')}
       ${field('nameJa', t('Japanese name (optional)'), e.nameJa, 'maxlength="80"')}
       <label>${t('Movement')}<select name="category">${options(L.CATEGORIES.map((c) => [c, t(c)]), e.category)}</select></label>
       <label>${t('Measured in')}<select name="measure"${used ? ' disabled' : ''}>${options([['reps', t('Repetitions')], ['hold', t('Timed hold (seconds)')]], e.measure)}</select></label>
       <label>${t('Arms')}<select name="sides"${used ? ' disabled' : ''}>${options([['each', t('Each arm separately')], ['both', t('Both arms together')]], e.sides)}</select></label>
       ${used ? `<p class="muted">${t('Measure and arms are fixed once an exercise has been logged. Duplicate it to change them.')}</p>` : ''}
+      <label>${t('Type')}<select name="kind">${options([['standard', t('Standard')], ['compound', t('Compound')]], e.kind || 'standard')}</select></label>
+      <div class="stack" id="compound-fields"${e.kind === 'compound' ? '' : ' hidden'}>
+        <label>${t('Undulating wave')}<select name="wup">${options([['off', t('Off')], ['on', t('On')]], e.wup ? 'on' : 'off')}</select></label>
+        <div class="stack" id="onerm-field"${e.wup ? '' : ' hidden'}>
+          ${field('oneRm', t('Starting estimated one rep max ({unit})', { unit: unitWord() }), e.oneRm || '')}
+          ${trackedBest ? `<p class="muted">${t('Your best tracked estimate so far: {value} {unit}.', { value: trackedBest, unit: unitWord() })}</p>` : ''}</div>
+      </div>
       <label>${t('Setup notes (handle, strap, pulley height)')}<textarea name="notes">${esc(e.notes)}</textarea></label>`, buttons);
+    const form = el.querySelector('form') || el;
+    const showWave = () => {
+      form.querySelector('#compound-fields').hidden = form.querySelector('[name=kind]').value !== 'compound';
+      form.querySelector('#onerm-field').hidden = form.querySelector('[name=wup]').value !== 'on';
+    };
+    form.querySelector('[name=kind]').addEventListener('change', showWave);
+    form.querySelector('[name=wup]').addEventListener('change', showWave);
   }
 
   function editItem(d, item, exId) {
@@ -792,6 +863,13 @@
   const actions = {
     import: () => importSheet(),
     addactivity: () => editActivity(),
+    waveadvance: () => { const info = L.cycleInfo(state, Date.now()); if (info && info.due) { L.advanceWave(state, info, Date.now()); touchWave(); } render(); },
+    wavesnooze: () => { view.waveSnooze = L.dateKey(Date.now()); render(); },
+    wavenext: () => { state.wave.step = (state.wave.step + 1) % state.wave.steps.length; touchWave(); render(); },
+    waveprev: () => { state.wave.step = (state.wave.step + state.wave.steps.length - 1) % state.wave.steps.length; touchWave(); render(); },
+    waveadd: () => { if (state.wave.steps.length < 8) { const last = state.wave.steps[state.wave.steps.length - 1]; state.wave.steps.push({ reps: Math.max(1, last.reps - 1), pct: null }); touchWave(); render(); } },
+    waveremove: () => { const w = state.wave; if (w.steps.length > 1) { w.steps.pop(); w.step = Math.min(w.step, w.steps.length - 1); touchWave(); render(); } },
+    wavereset: () => ask(t('Reset the wave?'), t('Steps, percentages and reps in reserve go back to the defaults.'), t('Reset to default wave'), () => { state.wave = L.defaultWave(); touchWave(); }),
     editactivity: (d) => editActivity(state.schedule.custom.find((c) => c.id === d.id)),
     signin: () => signIn(false),
     signup: () => signIn(true),
@@ -878,6 +956,10 @@
       }
       case 'effort': entry().sets[d.i].effort = el.value ? Number(el.value) : null; save(); break;
       case 'slot': if (slotValid(el.value)) { state.schedule.slots[Number(d.i)] = el.value; touchSchedule(); } break;
+      case 'wavereps': { const n = parseNum(el.value); if (Number.isInteger(n) && n >= 1 && n <= 12) { state.wave.steps[Number(d.i)].reps = n; touchWave(); } render(); break; }
+      case 'wavepct': { const n = parseNum(el.value); state.wave.steps[Number(d.i)].pct = n !== null && n >= 30 && n <= 100 ? Math.round(n * 10) / 10 : null; touchWave(); render(); break; }
+      case 'waveauto': state.wave.auto = el.value === 'on'; touchWave(); render(); break;
+      case 'waverir': { const n = parseNum(el.value); if (Number.isInteger(n) && n >= 0 && n <= 5) { state.wave.rir = n; touchWave(); } render(); break; }
       case 'weeks': state.schedule.weeks = Number(el.value); touchSchedule(); render(); break;
       case 'schedstart': if (/^\d{4}-\d{2}-\d{2}$/.test(el.value)) { state.schedule.start = L.mondayOf(el.value); touchSchedule(); } render(); break;
       case 'day': view.dayId = el.value; render(); break;

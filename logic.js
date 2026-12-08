@@ -52,12 +52,13 @@
   }
 
   /* Double progression, worked out separately for each arm. */
-  function planArm(item, exercise, workouts, arm) {
+  function planArm(item, exercise, workouts, arm, wave) {
     const last = lastResult(workouts, exercise.id, arm);
     const build = (fn) => Array.from({ length: item.sets }, (_, i) => {
       const t = fn(i);
       return newSet(arm, i + 1, t.load, t.reps, false);
     });
+    if (wave) return { reason: 'wave', last, sets: build(() => ({ load: wave.load, reps: wave.reps })), wave };
     const fresh = (reason) => ({ reason, last, sets: build(() => ({ load: item.load, reps: item.min })) });
 
     if (!last) return fresh('first');
@@ -84,19 +85,20 @@
     };
   }
 
-  function buildEntry(item, exercise, workouts) {
-    const plans = armsFor(exercise).map((arm) => ({ arm, plan: planArm(item, exercise, workouts, arm) }));
+  function buildEntry(item, exercise, workouts, wave) {
+    const plans = armsFor(exercise).map((arm) => ({ arm, plan: planArm(item, exercise, workouts, arm, wave) }));
     const reasons = {};
     plans.forEach(({ arm, plan }) => {
       reasons[arm] = {
         code: plan.reason,
         last: plan.last ? plan.last.done.map((s) => ({ load: s.load, reps: s.reps })) : [],
+        ...(plan.wave ? { wave: { step: plan.wave.step, total: plan.wave.total, pct: plan.wave.pct, oneRm: plan.wave.oneRm } } : {}),
       };
     });
     return {
       id: uid(), exerciseId: exercise.id, name: exercise.name, measure: exercise.measure,
       notes: exercise.notes || '',
-      rule: { sets: item.sets, min: item.min, max: item.max, step: item.step, effort: item.effort, rest: item.rest,
+      rule: { sets: item.sets, min: wave ? wave.reps : item.min, max: wave ? wave.reps : item.max, step: item.step, effort: item.effort, rest: item.rest,
         warm: item.warm || 0, warmReps: item.warmReps || 10 },
       reasons,
       sets: plans.flatMap(({ arm, plan }) => [...warmSets(item, exercise.id, workouts, arm), ...plan.sets]),
@@ -119,7 +121,7 @@
     if (!day) return null;
     const entries = day.items.map((item) => {
       const ex = state.exercises.find((e) => e.id === item.exerciseId);
-      return ex ? buildEntry(item, ex, state.workouts) : null;
+      return ex ? buildEntry(item, ex, state.workouts, waveTarget(state, ex)) : null;
     }).filter(Boolean);
     return { id: uid(), dayId: day.id, dayName: day.name, startedAt: now, finishedAt: null, notes: '', entries };
   }
@@ -175,6 +177,91 @@
     return best;
   }
 
+  /* The undulating wave for compound lifts. Each step has a rep target; its load is a percentage of the
+     exercise's one rep max, worked out (Epley, backwards) from the reps plus the reps you want left in reserve,
+     unless you type a percentage yourself. */
+  const loadIncrement = (unit) => (unit === 'lb' ? 2.5 : 1.25);
+  const defaultWave = () => ({ rir: 2, step: 0, since: '', auto: true, steps: [6, 4, 3, 2].map((reps) => ({ reps, pct: null })) });
+  const wavePct = (wave, i) => {
+    const s = wave.steps[i];
+    return s.pct !== null ? s.pct : Math.round(1000 / (1 + (s.reps + wave.rir) / 30)) / 10;
+  };
+  const usesWave = (ex) => !!ex && ex.kind === 'compound' && ex.wup === true && ex.oneRm > 0 && ex.measure !== 'hold';
+  function waveLoad(state, ex, i) {
+    const inc = loadIncrement(state.settings.unit);
+    return round(Math.round((ex.oneRm * wavePct(state.wave, i)) / 100 / inc) * inc);
+  }
+  /* What the current wave step asks of this exercise, or null if it does not use the wave. */
+  function waveTarget(state, ex) {
+    if (!usesWave(ex)) return null;
+    const i = Math.min(state.wave.step, state.wave.steps.length - 1);
+    const load = waveLoad(state, ex, i);
+    return load > 0 ? { load, reps: state.wave.steps[i].reps, pct: wavePct(state.wave, i), step: i + 1, total: state.wave.steps.length, oneRm: ex.oneRm } : null;
+  }
+
+  /* When to offer the next wave step. A step lasts one full schedule cycle (weeks × 7 days) from wave.since,
+     which defaults to the schedule's start date. The offer is due when every training day the schedule
+     planned in that cycle has a finished workout, or when the cycle's calendar days have run out. Returns
+     null when nothing uses the wave or the schedule has no start date. */
+  function cycleInfo(state, ms) {
+    const s = state.schedule, w = state.wave;
+    const sinceKey = w.since || s.start;
+    if (!sinceKey || !state.exercises.some(usesWave)) return null;
+    const len = s.weeks * 7;
+    const since = dayNumber(sinceKey), today = dayNumber(dateKey(ms));
+    if (today < since) return null;
+    const ids = new Set(state.programme.days.map((d) => d.id));
+    const needed = {};
+    s.slots.slice(0, len).forEach((slot) => {
+      if (slot.startsWith('day:') && ids.has(slot.slice(4))) needed[slot.slice(4)] = (needed[slot.slice(4)] || 0) + 1;
+    });
+    const have = {};
+    state.workouts.forEach((x) => {
+      const n = x.finishedAt === null ? -1 : dayNumber(dateKey(x.startedAt));
+      if (n >= since && n <= today) have[x.dayId] = (have[x.dayId] || 0) + 1;
+    });
+    const allDone = Object.keys(needed).length > 0 && Object.entries(needed).every(([id, n]) => (have[id] || 0) >= n);
+    const ended = today >= since + len;
+    const origin = dayNumber(s.start || sinceKey);
+    const nextSince = keyFromNumber(ended ? origin + Math.floor((today - origin) / len) * len : since + len);
+    return { due: allDone || ended, allDone, ended, sinceKey, endKey: keyFromNumber(since + len - 1), nextStep: (w.step + 1) % w.steps.length, nextSince };
+  }
+  /* Stage 3: at the end of a cycle a lift's one rep max can rise to your best estimate from the last 4 weeks.
+     Only completed working sets of 1–8 reps count (higher reps estimate poorly). It never goes down by itself
+     and rises by at most 5% at a time, so one lucky set cannot jump the loads. */
+  const RECENT_DAYS = 28, RECENT_MAX_REPS = 8, MAX_RISE = 1.05;
+  function recentEstimate(workouts, exerciseId, ms) {
+    const from = ms - RECENT_DAYS * 86400000;
+    let best = 0;
+    workouts.forEach((w) => {
+      if (w.finishedAt === null || w.startedAt < from || w.startedAt > ms) return;
+      w.entries.forEach((e) => {
+        if (e.exerciseId !== exerciseId || e.measure === 'hold') return;
+        e.sets.forEach((s) => {
+          if (!s.done || s.warm || !(s.load > 0) || !(s.reps >= 1) || s.reps > RECENT_MAX_REPS) return;
+          best = Math.max(best, Math.round((s.reps === 1 ? s.load : s.load * (1 + s.reps / 30)) * 10) / 10);
+        });
+      });
+    });
+    return best;
+  }
+  /* { exerciseId: { from, to, tracked } } for every wave lift, with `to` the new one rep max (equal to `from` if unchanged). */
+  function oneRmChanges(state, ms) {
+    const out = {};
+    state.exercises.filter(usesWave).forEach((ex) => {
+      const tracked = recentEstimate(state.workouts, ex.id, ms);
+      const raised = state.wave.auto && tracked > ex.oneRm ? Math.min(tracked, Math.floor(ex.oneRm * MAX_RISE * 10) / 10) : ex.oneRm;
+      out[ex.id] = { from: ex.oneRm, to: round(raised), tracked };
+    });
+    return out;
+  }
+  function advanceWave(state, info, ms) {
+    const changes = oneRmChanges(state, ms);
+    state.exercises.forEach((ex) => { if (changes[ex.id]) ex.oneRm = changes[ex.id].to; });
+    state.wave.step = info.nextStep; state.wave.since = info.nextSince;
+    return changes;
+  }
+
   /* The schedule: up to 12 weeks of 7 days. Each slot is 'rest', 'table', 'day:<programme day id>' or 'custom:<id>'. */
   const SLOT_COUNT = 84;
   const SLOT = /^(?:rest|table|(?:day|custom):[A-Za-z0-9_-]{1,60})$/;
@@ -212,7 +299,7 @@
   function sampleState() {
     const exercises = [];
     const item = (name, category, measure, notes, sets, min, max, load, step, rest) => {
-      const ex = { id: uid(), name, nameJa: '', category, measure, sides: 'each', notes };
+      const ex = { id: uid(), name, nameJa: '', category, measure, sides: 'each', notes, kind: 'standard', wup: false, oneRm: 0 };
       exercises.push(ex);
       return { id: uid(), exerciseId: ex.id, sets, min, max, load, step, effort: 8, rest, warm: 0, warmReps: 10, loadSetAt: 0 };
     };
@@ -229,7 +316,7 @@
       ] },
     ];
     return { version: VERSION, sample: true, settings: { unit: 'kg', lastBackup: 0, lang: '' },
-      exercises, programme: { days }, workouts: [], active: null, table: [], programmeAt: 0, deleted: {}, schedule: defaultSchedule() };
+      exercises, programme: { days }, workouts: [], active: null, table: [], programmeAt: 0, deleted: {}, schedule: defaultSchedule(), wave: defaultWave() };
   }
 
   /* Rebuilds untrusted backup data field by field. Throws if it is not a backup. */
@@ -266,9 +353,10 @@
           Object.entries(isObj(e.reasons) ? e.reasons : {}).forEach(([k, v]) => {
             if (!['L', 'R', 'B'].includes(k) || !isObj(v)) return;
             reasons[k] = {
-              code: ['first', 'reset', 'up', 'build', 'pain'].includes(v.code) ? v.code : 'first',
+              code: ['first', 'reset', 'up', 'build', 'pain', 'wave'].includes(v.code) ? v.code : 'first',
               last: (Array.isArray(v.last) ? v.last : []).filter(isObj)
                 .map((s) => ({ load: num(s.load), reps: num(s.reps) })),
+              ...(v.code === 'wave' && isObj(v.wave) ? { wave: { step: int(v.wave.step, 1, 1, 99), total: int(v.wave.total, 1, 1, 99), pct: num(v.wave.pct), oneRm: num(v.wave.oneRm) } } : {}),
             };
           });
           return {
@@ -295,6 +383,12 @@
       slots: Array.from({ length: SLOT_COUNT }, (_, i) => (Array.isArray(rs.slots) && typeof rs.slots[i] === 'string' && SLOT.test(rs.slots[i]) ? rs.slots[i] : 'rest')),
       custom: (Array.isArray(rs.custom) ? rs.custom : []).slice(0, 20).map((c) => ({ id: id(obj(c).id), name: str(c.name).slice(0, 40) })).filter((c) => c.name),
     };
+    const rw = r.wave && typeof r.wave === 'object' && !Array.isArray(r.wave) ? r.wave : {};
+    const steps = (Array.isArray(rw.steps) ? rw.steps : []).slice(0, 8).filter((s) => s && typeof s === 'object')
+      .map((s) => ({ reps: Number.isInteger(s.reps) && s.reps >= 1 && s.reps <= 12 ? s.reps : 5,
+        pct: Number.isFinite(s.pct) && s.pct >= 30 && s.pct <= 100 ? Math.round(s.pct * 10) / 10 : null }));
+    const wave = { rir: Number.isInteger(rw.rir) && rw.rir >= 0 && rw.rir <= 5 ? rw.rir : 2, auto: rw.auto !== false, step: 0, since: typeof rw.since === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rw.since) ? rw.since : '', steps: steps.length ? steps : defaultWave().steps };
+    wave.step = Number.isInteger(rw.step) && rw.step >= 0 && rw.step < wave.steps.length ? rw.step : 0;
     const deleted = {};
     Object.entries(r.deleted && typeof r.deleted === 'object' && !Array.isArray(r.deleted) ? r.deleted : {}).slice(0, 5000).forEach(([k, v]) => {
       if (/^[A-Za-z0-9_-]{1,60}$/.test(k) && Number.isFinite(v)) deleted[k] = v;
@@ -307,10 +401,13 @@
       exercises: arr(r.exercises).map((e) => {
         obj(e);
         return { id: id(e.id), name: str(e.name), nameJa: str(e.nameJa), category: CATEGORIES.includes(e.category) ? e.category : 'Other',
-          measure: measure(e.measure), sides: e.sides === 'both' ? 'both' : 'each', notes: str(e.notes) };
+          measure: measure(e.measure), sides: e.sides === 'both' ? 'both' : 'each', notes: str(e.notes),
+          kind: e.kind === 'compound' ? 'compound' : 'standard', wup: e.kind === 'compound' && e.wup === true,
+          oneRm: Number.isFinite(e.oneRm) && e.oneRm > 0 && e.oneRm <= 1000 ? round(e.oneRm) : 0 };
       }),
       programmeAt: Number.isFinite(r.programmeAt) ? r.programmeAt : 0,
       schedule,
+      wave,
       deleted,
       programme: { days: arr(obj(r.programme).days).map((d) => {
         obj(d);
@@ -358,7 +455,7 @@
   const needsBackup = (state) => state.workouts.some((w) => w.finishedAt > state.settings.lastBackup);
 
   const api = { needsBackup, newSet, VERSION, CATEGORIES, HOLD_INCREMENT, uid, round, armsFor, dateKey,
-    lastResult, planArm, buildEntry, nextDay, startWorkout, adjustSet, series, bestSets, estimatedMax, MAX_REPS_FOR_ESTIMATE, defaultSchedule, scheduledFor, mondayOf, SLOT_COUNT, sampleState, normalise };
+    lastResult, planArm, buildEntry, nextDay, startWorkout, adjustSet, series, bestSets, estimatedMax, MAX_REPS_FOR_ESTIMATE, defaultSchedule, scheduledFor, loadIncrement, defaultWave, cycleInfo, advanceWave, oneRmChanges, recentEstimate, wavePct, usesWave, waveLoad, waveTarget, mondayOf, SLOT_COUNT, sampleState, normalise };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

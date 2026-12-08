@@ -110,7 +110,7 @@
         name = `${row.name} (${n})`;
       }
       if (!ex) {
-        ex = { id: L.uid(), name, nameJa: '', category: 'Other', measure: row.measure, sides: row.sides || 'each', notes: '' };
+        ex = { id: L.uid(), name, nameJa: '', category: 'Other', measure: row.measure, sides: row.sides || 'each', notes: '', kind: 'standard', wup: false, oneRm: 0 };
         exercises.push(ex);
       }
       inUse.add(ex.id);
