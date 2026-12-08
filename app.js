@@ -297,7 +297,16 @@
 
   /* ---------- Programme ---------- */
   function programmeScreen() {
-    return `<h1>${t('Programme')}</h1>${segmented('ptab', [['sets', t('Sets')], ['schedule', t('Schedule')]])}${view.ptab === 'schedule' ? scheduleScreen() : setsScreen()}`;
+    const body = { exercises: exercisesScreen, schedule: scheduleScreen }[view.ptab] || setsScreen;
+    return `<h1>${t('Programme')}</h1>${segmented('ptab', [['exercises', t('Exercises')], ['sets', t('Sets')], ['schedule', t('Schedule')]])}${body()}`;
+  }
+  /* Step 1 of building a programme: define the exercises. Step 2 (Sets) puts them in days; step 3 (Schedule) puts days on the calendar. */
+  function exercisesScreen() {
+    return `<p class="muted">${t('Create your exercises here, then add them to a day on the Sets tab.')}</p>
+      <button class="primary wide" data-act="newex">${t('New exercise')}</button>
+      <div class="card"><h2>${t('Exercise list')}</h2><p class="muted">${t('Save a new handle, strap or pulley setup as its own exercise, so progress compares like with like.')}</p>
+        ${state.exercises.length ? state.exercises.map((e) => `<button style="text-align:left" data-act="editex" data-id="${e.id}"><b>${esc(exName(e))}</b><br><span class="muted">${esc(t(e.category))}${e.kind === 'compound' ? ' · ' + t('Compound') : ''}${e.notes ? ' · ' + esc(tx(e.notes)) : ''}</span></button>`).join('')
+          : `<p class="muted">${t('No exercises yet.')}</p>`}</div>`;
   }
 
   /* ---------- Schedule ---------- */
@@ -418,9 +427,6 @@
         <button data-act="additem" data-day="${d.id}">${t('Add exercise to day {n}', { n: di + 1 })}</button></div>`).join('')}
       <button class="primary wide" data-act="addday">${t('Add a training day')}</button>
       <button class="wide" data-act="import">${t('Import a programme')}</button>
-      <div class="card"><h2>${t('Exercise list')}</h2><p class="muted">${t('Save a new handle, strap or pulley setup as its own exercise, so progress compares like with like.')}</p>
-        ${state.exercises.map((e) => `<button style="text-align:left" data-act="editex" data-id="${e.id}"><b>${esc(exName(e))}</b><br><span class="muted">${esc(t(e.category))}${e.notes ? ' · ' + esc(tx(e.notes)) : ''}</span></button>`).join('')}
-        <button data-act="newex">${t('New exercise')}</button></div>
       ${state.sample ? `<button class="danger wide" data-act="clearsample">${t('Remove the sample programme')}</button>` : ''}`;
   }
 

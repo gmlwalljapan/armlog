@@ -109,7 +109,7 @@
     'User already registered': 'このメールアドレスは登録済みです。ログインしてください。', 'Email not confirmed': 'メールアドレスが未確認です。届いたメールを確認してください。',
     'Estimated one rep max': '推定1RM（最大挙上重量）', 'Estimate': '推定値', 'Based on': '算出元',
     'A guide, not a test. Calculated from your best completed set of 1–12 reps: load × (1 + reps ÷ 30).': '目安であり、実測ではありません。完了した1〜12回のセットから計算：重量 × (1 + 回数 ÷ 30)。',
-    'Sets': 'セット', 'Schedule': 'スケジュール', 'Weeks in schedule': 'スケジュールの週数', 'Week 1 starts (Monday)': '1週目の開始日（月曜）',
+    'Sets': 'セット', 'Schedule': '予定表', 'Weeks in schedule': 'スケジュールの週数', 'Week 1 starts (Monday)': '1週目の開始日（月曜）',
     'Week {n}': '{n}週目', 'Rest day': '休養日', 'Table day': 'テーブルの日', 'Training days': 'トレーニング日',
     'Custom activities': 'オリジナルの予定', 'Add a custom activity': 'オリジナルの予定を追加', 'Activity name': '予定の名前', 'Save activity': '予定を保存',
     'Delete activity': '予定を削除', 'Edit activity': '予定を編集', 'New activity': '新しい予定', 'Give the activity a name.': '予定の名前を入力してください。',
@@ -134,6 +134,7 @@
     'This step lasts one full schedule cycle. It started {start}. You will be asked to move on when you finish the cycle or after {end}.': 'このステップはスケジュール1サイクル分続きます。開始日：{start}。サイクルを終えるか、{end}を過ぎると、次へ進むか確認します。',
     'One rep max {from} → {to} {unit}': '1RM {from} → {to}{unit}', 'Raise one rep max automatically': '1RMを自動で引き上げる', 'tracked {value} {unit}': '記録からの推定 {value}{unit}',
     'When you move to the next step, a lift’s one rep max can rise to your best estimate from the last 4 weeks (sets of 8 reps or fewer, at most 5% at a time). It never goes down by itself. Edit the exercise to lower it.': '次のステップに進むとき、種目の1RMは直近4週間の最高推定値まで上がることがあります（8回以下のセットのみ対象、一度に最大5%まで）。自動で下がることはありません。下げるには種目を編集してください。',
+    'Create your exercises here, then add them to a day on the Sets tab.': 'ここで種目を作成し、「セット」タブで各日に追加します。', 'No exercises yet.': 'まだ種目がありません。',
     // import
     'Import a programme': 'メニューを取り込む',
     'Copy rows from a spreadsheet and paste them here. Columns in order: Day, Exercise, Sets, then optionally Notes, Arms (each or both), Load, Rest seconds, Movement, Japanese name.': '表計算ソフトの行をコピーして貼り付けてください。列の順番：日、種目、セット。以下は任意：メモ、左右（左右／両方）、重量、休憩秒、動作、日本語名。',
