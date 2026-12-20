@@ -49,6 +49,9 @@ input, select, textarea { width: 100%; min-height: 44px; padding: 8px 10px; bord
 textarea { min-height: 72px; resize: vertical; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0; }
 label > input, label > select, label > textarea { color: var(--fg); font-size: 16px; }
+input[type=date] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; text-align: left; line-height: 1.4; }
+input[type=date]::-webkit-date-and-time-value { text-align: left; min-width: 0; }
+input[type=date]::-webkit-calendar-picker-indicator { margin: 0; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 nav { position: fixed; inset: auto 0 0 0; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); z-index: 5; }
