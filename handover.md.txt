@@ -1,0 +1,45 @@
+HANDOVER: Arm Training Log (machine-oriented; terse)
+IDENT
+
+owner: arm wrestler, Tokyo (JST). Prefers: discuss options+get feedback BEFORE building; staged delivery; one-line replies; later asks small. Works on iPhone (PWA via GitHub Pages) + desktop. No Mac. app: static vanilla-JS PWA, no build step, no deps. Release = zip of app/* files at zip root -> user uploads to GitHub repo root -> reopen app twice (SW cache). state: v14 (zip /home/claude/arm-log-upload-v14.zip; sw cache arm-log-v14). Last change v14: CSS fix for iOS input[type=date] overflow in Programme>Schedule ("Week 1 starts") — UNVERIFIED on real iPhone (desktop Chromium can't repro). Ask user for screenshot if still broken. release ritual: bump CACHE in app/sw.js -> node --test tests/*.test.js (55 pass) -> timeout 150 node tests/e2e.js ("All end-to-end checks passed") -> timeout 100 node tests/sync-e2e.js ("Sync checks passed") -> zip -qj /home/claude/arm-log-upload-vN.zip app/* (12 files incl icons, manifest) -> SendUserFile. NOTE node --test tests/ w/o glob reports fail (picks e2e files); use tests/*.test.js. env limits: no pip/npm install; Supabase unreachable from sandbox (mocked via Playwright ctx.route); Playwright+Chromium at 390x844 available; local Postgres in tmp dir used for SQL tests. Never tested on real iPhone/real Supabase by me; user confirmed earlier versions work on phone. user-side open items: (opt) run dist/supabase-remove-health.sql; set Supabase Auth Site URL+Redirect URLs to GitHub Pages URL (sign-up mail went to localhost:3000; app also sends redirect_to); upload v14; delete old iPhone Shortcut (health ingest removed in v8).
+
+FILES (/home/claude/arm-training-log)
+
+app/index.html (CSP: connect-src https://xcphjhhymzshhpyzeumc.supabase.co; script order logic,importer,sync,i18n,app) | styles.css | sw.js (network-first, cache fallback; lists all files) | manifest.webmanifest | icon-{180,192,512}.png app/logic.js 461L window.Logic (UMD) pure logic/state app/importer.js 129L window.Importer: parse(paste/CSV), parseSets, apply app/sync.js 41L window.Sync: payload, parse, merge, fingerprint app/i18n.js 202L window.I18n: JA dict (EN string = key), CONTENT table (sample/user exercise names), t(key,vars), content() app/app.js 1006L IIFE UI+cloud. CLOUD={url:'https://xcphjhhymzshhpyzeumc.supabase.co', key:'sb_publishable_ibruSOdXh47OUNA6SNmv6A_fiM2ozmw'} (publishable key; safe, RLS-protected) tests/: logic/importer/i18n/sync .test.js (node:test, 55) | e2e.js (Playwright) | sync-e2e.js (mocked Supabase) | old-format-backup.json (fixture) dist/: supabase-setup.sql (backups table+RLS) | supabase-remove-health.sql | programme-template.csv | my-programme-backup.json | arm-training-log-preview.html (build via scripts/build-preview.js, stale) scripts/: build-preview.js, icons.js, my-programme.js README.md: Update notes 2–8 (not updated for v9–v14) Docs (Claude Docs): guide "Arm Training Log: Quick Guide" https://claude.ai/artifact/MDZcx85oV2zpKo6MSbyFiB (accurate to v13; no app URL in it — user adds). Older spec doc https://claude.ai/artifact/NttDwvzHuVS4jWrfcrBHrS OUTDATED. Preview artifact Y5YePLgAmm5oLXPAzcktGF stale.
+
+STATE SHAPE (localStorage armlog.v1; session separately armlog.session, never in backups)
+
+{version:1, sample:bool, settings:{unit:'kg'|'lb',lastBackup:ms,lang:''|'en'|'ja'}, exercises:[{id,name,nameJa,category,measure:'reps'|'hold',sides:'each'|'both'|..,notes,kind:'compound'|..,wup:bool,oneRm:number}], programme:{days:[{id,name,items:[...sets/targets]}]}, programmeAt:ms, schedule:{weeks:1..12,start:'YYYY-MM-DD'(Monday),slots:[84],custom:[{id,name}]} // slot: 'rest'|'table'|'day:<id>'|'custom:<id>'; repeats after last week wave:{rir:2,auto:true,step:0,since:'',steps:[{reps,pct}] default reps 6,4,3,2}, workouts:[...], active:null|workout, table:[sessions], deleted:{id:ts tombstones}} Health fields removed v8; old backups w/ health load fine (normalise drops).
+
+LOGIC RULES
+Double progression PER ARM (L/R separate; blue=L, orange=R). planArm(last session) -> all sets at rep-range top & effort ok => +loadIncrement, reps reset to bottom; else +1 rep/set up to top; hold => +5s (HOLD_INCREMENT); pain flag => hold load/reps; skipped set => no load rise; step 0 => manual increases only. Warm-ups (set.warm, load 0 default) excluded from stats/records/progression.
+loadIncrement(unit)=1.25kg (2.5lb); rounding 1.25.
+Est 1RM Epley load*(1+reps/30): finished working sets, reps 1–12 (1RM card under Best sets), reps 1–8 (wave auto-raise); load>0; no holds/warm-ups.
+Wave: eligible exercise = kind==='compound' && wup && oneRm>0 && measure!=='hold'. pct=100/(1+(reps+RIR)/30) => 78.9/83.3/85.7/88.2 for reps 6/4/3/2 RIR2. Load rounded 1.25. One step = one full schedule cycle. Today shows prompt when all planned training days done or cycle calendar days elapsed. advanceWave: oneRm may rise to best estimate of last 28d, cap +5%/step, never auto-lowered, off via wave.auto=false. Manual Next/Prev step buttons don't change 1RM. Wave exercises ignore rep range/load step in Edit targets. Workouts earlier in cycle count toward completing it. Entry reason code 'wave' w/ wave:{step,total,pct,oneRm}.
+Schedule: scheduledFor(today)->slot; Today shows "Today in your schedule" and preselects day.
+Backup banner: needsBackup; suppressed when signed in (sync instead); failure banner only if sync fails.
+Logic exports: needsBackup,newSet,VERSION,CATEGORIES,HOLD_INCREMENT,uid,round,armsFor,dateKey,lastResult,planArm,buildEntry,nextDay,startWorkout,adjustSet,series,bestSets,estimatedMax,MAX_REPS_FOR_ESTIMATE,defaultSchedule,scheduledFor,mondayOf,SLOT_COUNT,loadIncrement,defaultWave,cycleInfo,advanceWave,oneRmChanges,recentEstimate,wavePct,usesWave,waveLoad,waveTarget,sampleState,normalise.
+UI MAP (app.js)
+
+Tabs: Today | Programme (subtabs view.ptab: Exercises / Sets(default) / Schedule) | Progress | History | Settings (names approximate). Programme: exercisesScreen()=New exercise+list; setsScreen()=days,Import,Remove sample; scheduleScreen()=weeks/custom activities/waveCard(). Helpers: byName() alphabetical sort used in all exercise lists/selects; loadStep(); backupBanner(); wavePrompt(); oneRepMax(); editExercise (Type, wave On/Off, start 1RM + tracked estimate hint). Features: warm-ups, rest timer(+30s), pain flag, effort rating, table-practice log, charts (top weight, best reps/hold, volume), JA/EN toggle, CSV/paste import (cols Day,Exercise,Sets,Notes,Arms,Load,Rest,Movement,Japanese name; sets like 3x5, 3x6-8, 2x10 sec, 2x8 each leg; UTF-8/Shift-JIS), file backup/restore. Cloud: api(), adopt(), accessToken(), sync(), signIn(), cloudCard(), scheduleSync() (4s debounce), offerBackup() (sync() if signed in else file-backup sheet).
+
+SYNC / SUPABASE
+
+email+password via /auth/v1 (signup passes redirect_to=page URL); REST /rest/v1/backups, RLS, one row/user, col data jsonb; upsert ?on_conflict=user_id + Prefer: resolution=merge-duplicates. Merge (Sync.merge): workouts+table sessions union by id w/ tombstones state.deleted; programme+schedule+wave move together, newer programmeAt wins (real programme beats untouched sample); exercises referenced by history survive; active workout + settings stay local. Sync.fingerprint = order-independent change detector.
+
+I18N
+
+t('English key',vars); every literal t('...') MUST have JA entry (i18n.test.js enforces). Tab label Schedule='予定表' (long form wrapped). New user-facing strings => add JA.
+
+GOTCHAS (learned)
+Python str.replace anchors must be unique (assert count==1).
+Playwright fill() doesn't fire change: blur() after.
+UI-created exercise defaults sides 'each' (wave test needs 8 working sets); default warm-up set load 0 — filter !warm in tests.
+Test fixtures need category/nameJa for normalise round trip.
+Offline mock: use route.abort via db.offline flag.
+textarea content: inputValue not innerText.
+Bump sw CACHE every release else users see stale app.
+iOS Safari quirks (date inputs overflow, etc.) not reproducible in sandbox.
+HISTORY (user asks, in order)
+
+v1 prototype -> warm-ups/leg labels/backup reminders -> v3 JA + import -> v4 Supabase sync -> v5 signup redirect -> v6 1.25kg steps -> v7 iPhone Health Shortcut (later removed) -> v8 drop all health, est 1RM, Schedule tab -> v9–11 undulating wave stages 1–3 -> v12 Programme tabs Exercises/Sets/Schedule -> v13 alphabetical lists, backup prompts fixed when signed in -> Quick Guide doc -> v14 date-field CSS fix. Ideas not built: Apple/Google Health (dropped by user), App Store/native (user has no Mac), auto weight increases are optional per-exercise by design.
